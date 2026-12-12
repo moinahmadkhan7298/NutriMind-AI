@@ -1,20 +1,77 @@
-import React, { useState } from 'react';
-import { 
-  User, Settings, Bell, Shield, Key, ChevronRight, Activity, 
-  Target, Weight, Ruler, Edit2, Save, X, Check, Moon, Zap, 
-  Utensils, AlertTriangle, Info
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  User,
+  Activity,
+  Edit2,
+  Save,
+  X,
+  Check,
+  Utensils,
+  Sun,
+  Moon,
+  RotateCcw,
 } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import ImageUpload from '../components/ImageUpload';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth, UserProfile } from '../hooks/useAuth';
+import { useTheme } from '../hooks/useTheme';
+import { calculateTargets } from '../utils/calculations';
 import { LoadingScreen } from '../components/ProtectedRoute';
-import { motion, AnimatePresence } from 'framer-motion';
 
-const Profile = () => {
-  const { user, isLoading, updateProfile } = useAuth();
+interface ProfileProps {
+  initialTab?: 'profile' | 'settings';
+}
+
+const Profile: React.FC<ProfileProps> = ({ initialTab = 'profile' }) => {
+  const { user, isLoading, updateProfile, generatePlan, resetDailyLog } = useAuth();
+  const { theme, setTheme } = useTheme();
+
+  const [activeTab, setActiveTab] = useState<'profile' | 'settings'>(initialTab);
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<Partial<UserProfile>>(user || {});
   const [showSuccess, setShowSuccess] = useState(false);
+  const [statusNote, setStatusNote] = useState('');
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (user) setFormData(user);
+  }, [user]);
+
+  const metrics = useMemo(() => {
+    if (!user) return { bmi: '—', bmiLabel: 'Pending', bmr: '—', tdee: '—', protein: '—' };
+    const w = parseFloat(user.weight);
+    const h = parseFloat(user.height);
+    const targets = calculateTargets(user);
+
+    let bmi = '—';
+    let bmiLabel = 'Set height & weight';
+    let bmr = '—';
+
+    if (!isNaN(w) && !isNaN(h) && h > 0) {
+      const hm = h / 100;
+      const bmiVal = w / (hm * hm);
+      bmi = bmiVal.toFixed(1);
+      bmiLabel = bmiVal < 18.5 ? 'Underweight' : bmiVal < 25 ? 'Normal' : bmiVal < 30 ? 'Overweight' : 'Elevated';
+
+      const age = user.dob
+        ? Math.max(15, new Date().getFullYear() - new Date(user.dob).getFullYear())
+        : 28;
+      const bmrVal = 10 * w + 6.25 * h - 5 * age + (user.gender === 'Male' ? 5 : -161);
+      bmr = `${Math.round(bmrVal)} kcal`;
+    }
+
+    return {
+      bmi,
+      bmiLabel,
+      bmr,
+      tdee: `${targets.calories} kcal`,
+      protein: `${targets.protein}g`,
+    };
+  }, [user]);
 
   if (isLoading) return <LoadingScreen />;
   if (!user) return <LoadingScreen />;
@@ -23,7 +80,7 @@ const Profile = () => {
     updateProfile(formData);
     setIsEditing(false);
     setShowSuccess(true);
-    setTimeout(() => setShowSuccess(false), 3000);
+    setTimeout(() => setShowSuccess(false), 2600);
   };
 
   const handleCancel = () => {
@@ -32,7 +89,7 @@ const Profile = () => {
   };
 
   const updateField = (field: keyof UserProfile, value: any) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleImageChange = (base64: string) => {
@@ -40,190 +97,371 @@ const Profile = () => {
   };
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg-main)' }}>
-      <Sidebar active="profile" />
-      
-      <main style={{ flex: 1, padding: '3rem', overflowY: 'auto' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4rem' }}>
+    <div className="app-shell">
+      <Sidebar active={activeTab} />
+
+      <main className="app-main">
+        <header
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: '1rem',
+            marginBottom: '1.75rem',
+          }}
+        >
           <div>
-            <h1 style={{ fontSize: '2.5rem', fontWeight: 800, letterSpacing: '-0.02em' }}>User Settings</h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem' }}>Configure your metabolic profile and platform preferences.</p>
+            <p
+              style={{
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.08em',
+                color: 'var(--accent-primary)',
+                marginBottom: '0.35rem',
+              }}
+            >
+              Account & Preferences
+            </p>
+            <h1 style={{ fontSize: 'clamp(1.75rem, 2.8vw, 2.5rem)', fontWeight: 700 }}>
+              {activeTab === 'settings' ? 'Settings & Appearance' : 'Profile & Biometrics'}
+            </h1>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.96rem', marginTop: '0.2rem' }}>
+              Changes to your body metrics, dietary restrictions, and goal targets update calculations immediately.
+            </p>
           </div>
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-            <AnimatePresence>
-              {showSuccess && (
-                <motion.div 
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--success)', fontSize: '0.9rem', fontWeight: 700, background: 'rgba(16, 185, 129, 0.1)', padding: '0.75rem 1.25rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--success)' }}
-                >
-                  <Check size={18} /> CHANGES PERSISTED
-                </motion.div>
-              )}
-            </AnimatePresence>
-            {!isEditing ? (
-              <button onClick={() => setIsEditing(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.875rem 1.5rem' }}>
-                <Edit2 size={18} /> EDIT ARCHITECTURE
-              </button>
-            ) : (
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <button onClick={handleCancel} style={{ padding: '0.875rem 1.5rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  <X size={18} /> DISCARD
-                </button>
-                <button onClick={handleSave} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.875rem 1.5rem' }}>
-                  <Save size={18} /> COMMIT CHANGES
-                </button>
-              </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            {showSuccess && (
+              <span
+                className="editorial-badge"
+                style={{ background: 'var(--accent-primary)', color: '#ffffff', padding: '0.45rem 0.9rem' }}
+              >
+                <Check size={14} /> Saved
+              </span>
             )}
+
+            <div
+              style={{
+                display: 'inline-flex',
+                padding: '0.25rem',
+                background: 'var(--bg-card)',
+                borderRadius: '999px',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTab('profile')}
+                style={{
+                  padding: '0.42rem 0.9rem',
+                  borderRadius: '999px',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  background: activeTab === 'profile' ? 'var(--cta-bg)' : 'transparent',
+                  color: activeTab === 'profile' ? 'var(--cta-text)' : 'var(--text-muted)',
+                }}
+              >
+                Profile
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                style={{
+                  padding: '0.42rem 0.9rem',
+                  borderRadius: '999px',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  background: activeTab === 'settings' ? 'var(--cta-bg)' : 'transparent',
+                  color: activeTab === 'settings' ? 'var(--cta-text)' : 'var(--text-muted)',
+                }}
+              >
+                Settings
+              </button>
+            </div>
+
+            <ThemeToggle />
           </div>
         </header>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: '3rem' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-            <div className="card" style={{ textAlign: 'center', padding: '3rem 2rem' }}>
+        <div className="profile-layout">
+          {/* Left Identity & Snapshot */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div className="card" style={{ textAlign: 'center', padding: '2rem 1.5rem' }}>
               <ImageUpload currentImage={user.profilePicture} onImageChange={handleImageChange} />
-              <h2 style={{ fontSize: '1.75rem', fontWeight: 800, marginBottom: '0.5rem' }}>{user.firstName} {user.lastName}</h2>
-              <p style={{ color: 'var(--text-dim)', fontSize: '0.9rem', marginBottom: '2rem' }}>{user.email}</p>
-              
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-md)' }}>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>System ID</span>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-primary)' }}>NMX-{Math.floor(Math.random()*9000)+1000}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-md)' }}>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>Account Tier</span>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--success)' }}>PREMIUM</span>
-                </div>
+              <h2 style={{ fontSize: '1.4rem', marginBottom: '0.2rem' }}>
+                {user.firstName} {user.lastName}
+              </h2>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginBottom: '1.25rem' }}>
+                {user.email}
+              </p>
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span className="editorial-badge" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', color: 'var(--accent-primary)' }}>
+                  {user.goal || 'General wellness'}
+                </span>
+                <span className="editorial-badge" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
+                  {user.dietPreference || 'Balanced'}
+                </span>
               </div>
             </div>
 
-            <div className="card" style={{ padding: '2rem' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Activity size={18} color="var(--accent-primary)" /> METABOLIC SNAPSHOT
+            <div className="card" style={{ padding: '1.5rem' }}>
+              <h3 style={{ fontSize: '0.96rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Activity size={16} color="var(--accent-primary)" /> Computed Snapshot
               </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                <QuickInfoRow label="BMI" value="23.4" trend="Normal" />
-                <QuickInfoRow label="BMR" value="1,840 kcal" trend="Baseline" />
-                <QuickInfoRow label="TDEE" value="2,450 kcal" trend="Active" />
-                <QuickInfoRow label="Sleep" value={`${user.sleepDuration || '0'} hrs`} trend={Number(user.sleepDuration) > 7 ? 'Optimal' : 'Low'} />
+              <div className="tabular-nums" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <QuickInfoRow label="BMI" value={metrics.bmi} trend={metrics.bmiLabel} />
+                <QuickInfoRow label="BMR (Resting)" value={metrics.bmr} trend="Mifflin-St Jeor" />
+                <QuickInfoRow label="Daily Target" value={metrics.tdee} trend={user.goal || 'Goal'} />
+                <QuickInfoRow label="Protein Target" value={metrics.protein} trend="Daily" />
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-            <div className="card" style={{ padding: '2.5rem' }}>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '2.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <User size={20} color="var(--accent-primary)" /> IDENTITY & BIOMETRICS
-              </h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
-                <EditableInput label="First Name" value={formData.firstName || ''} onChange={v => updateField('firstName', v)} isEditing={isEditing} />
-                <EditableInput label="Last Name" value={formData.lastName || ''} onChange={v => updateField('lastName', v)} isEditing={isEditing} />
-                <EditableInput label="Height (cm)" value={formData.height || ''} onChange={v => updateField('height', v)} isEditing={isEditing} type="number" />
-                <EditableInput label="Weight (kg)" value={formData.weight || ''} onChange={v => updateField('weight', v)} isEditing={isEditing} type="number" />
-                <EditableSelect 
-                  label="Activity Level" 
-                  value={formData.activityLevel || ''} 
-                  onChange={v => updateField('activityLevel', v)} 
-                  isEditing={isEditing} 
-                  options={['Sedentary', 'Light', 'Moderate', 'Active', 'Very Active']} 
+          {/* Right Form / Settings */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            {activeTab === 'settings' && (
+              <div className="card" style={{ padding: '1.75rem' }}>
+                <h3 style={{ fontSize: '1.15rem', marginBottom: '0.35rem' }}>Theme & Appearance</h3>
+                <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
+                  Switch cleanly between the warm cream editorial Light Mode and matte charcoal Dark Mode. Persisted locally across all pages.
+                </p>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '1.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setTheme('light')}
+                    style={{
+                      padding: '1rem',
+                      borderRadius: 'var(--radius-md)',
+                      border: '2px solid',
+                      borderColor: theme === 'light' ? 'var(--cta-bg)' : 'var(--border-subtle)',
+                      background: '#F4F1EA',
+                      color: '#141413',
+                      textAlign: 'left',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.75rem',
+                    }}
+                  >
+                    <Sun size={20} />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Light Editorial</div>
+                      <div style={{ fontSize: '0.76rem', color: '#5C5A55' }}>Warm cream & charcoal ink</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTheme('dark')}
+                    style={{
+                      padding: '1rem',
+                      borderRadius: 'var(--radius-md)',
+                      border: '2px solid',
+                      borderColor: theme === 'dark' ? 'var(--cta-bg)' : 'var(--border-subtle)',
+                      background: '#0E0F12',
+                      color: '#F5F5F2',
+                      textAlign: 'left',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.75rem',
+                    }}
+                  >
+                    <Moon size={20} />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Dark Matte</div>
+                      <div style={{ fontSize: '0.76rem', color: '#A1A6B3' }}>Deep slate & crisp off-white</div>
+                    </div>
+                  </button>
+                </div>
+
+                <div style={{ paddingTop: '1.25rem', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Workspace Actions</div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Recalculate your meal plan or reset today&apos;s quick logs.
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        generatePlan();
+                        setStatusNote('Regenerated active diet plan from current profile.');
+                      }}
+                    >
+                      Recalculate Plan
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        resetDailyLog();
+                        setStatusNote('Cleared today’s quick log entries.');
+                      }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                    >
+                      <RotateCcw size={14} /> Reset Daily Log
+                    </button>
+                  </div>
+                </div>
+                {statusNote && (
+                  <p style={{ marginTop: '0.85rem', fontSize: '0.82rem', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                    {statusNote}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="card" style={{ padding: '1.75rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                <h3 style={{ fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <User size={18} color="var(--accent-primary)" /> Identity & Body Metrics
+                </h3>
+
+                {!isEditing ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(true)}
+                    className="btn-primary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.55rem 1.1rem', fontSize: '0.82rem' }}
+                  >
+                    <Edit2 size={14} /> Edit Metrics
+                  </button>
+                ) : (
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <button type="button" onClick={handleCancel} className="btn-secondary" style={{ padding: '0.55rem 1rem', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <X size={14} /> Cancel
+                    </button>
+                    <button type="button" onClick={handleSave} className="btn-primary" style={{ padding: '0.55rem 1.1rem', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <Save size={14} /> Save Changes
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1.1rem' }}>
+                <EditableInput label="First Name" value={formData.firstName || ''} onChange={(v: string) => updateField('firstName', v)} isEditing={isEditing} />
+                <EditableInput label="Last Name" value={formData.lastName || ''} onChange={(v: string) => updateField('lastName', v)} isEditing={isEditing} />
+                <EditableInput label="Height (cm)" value={formData.height || ''} onChange={(v: string) => updateField('height', v)} isEditing={isEditing} type="number" />
+                <EditableInput label="Weight (kg)" value={formData.weight || ''} onChange={(v: string) => updateField('weight', v)} isEditing={isEditing} type="number" />
+                <EditableSelect
+                  label="Activity Level"
+                  value={formData.activityLevel || ''}
+                  onChange={(v: string) => updateField('activityLevel', v)}
+                  isEditing={isEditing}
+                  options={['Sedentary', 'Light', 'Moderate', 'Active', 'Very Active']}
                 />
-                <EditableSelect 
-                  label="Primary Goal" 
-                  value={formData.goal || ''} 
-                  onChange={v => updateField('goal', v)} 
-                  isEditing={isEditing} 
-                  options={['Muscle gain', 'Muscle loss', 'Weight gain', 'Weight loss', 'Maintenance', 'General wellness']} 
+                <EditableSelect
+                  label="Primary Goal"
+                  value={formData.goal || ''}
+                  onChange={(v: string) => updateField('goal', v)}
+                  isEditing={isEditing}
+                  options={['Muscle gain', 'Muscle loss', 'Weight gain', 'Weight loss', 'Maintenance', 'General wellness']}
                 />
               </div>
             </div>
 
-            <div className="card" style={{ padding: '2.5rem' }}>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '2.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <Utensils size={20} color="var(--accent-primary)" /> LIFESTYLE & NUTRITION
+            <div className="card" style={{ padding: '1.75rem' }}>
+              <h3 style={{ fontSize: '1.15rem', marginBottom: '1.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Utensils size={18} color="var(--accent-primary)" /> Dietary Preferences & Lifestyle
               </h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
-                <EditableSelect 
-                  label="Dietary Preference" 
-                  value={formData.dietPreference || ''} 
-                  onChange={v => updateField('dietPreference', v)} 
-                  isEditing={isEditing} 
-                  options={['Vegetarian', 'Vegan', 'Non-Vegetarian']} 
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '1.1rem' }}>
+                <EditableSelect
+                  label="Dietary Preference"
+                  value={formData.dietPreference || ''}
+                  onChange={(v: string) => updateField('dietPreference', v)}
+                  isEditing={isEditing}
+                  options={['Vegetarian', 'Vegan', 'Eggetarian', 'Non-Vegetarian']}
                 />
-                <EditableInput label="Sleep Duration (Hrs)" value={formData.sleepDuration || ''} onChange={v => updateField('sleepDuration', v)} isEditing={isEditing} type="number" />
-                <EditableSelect 
-                  label="Stress Level" 
-                  value={formData.stressLevel || ''} 
-                  onChange={v => updateField('stressLevel', v)} 
-                  isEditing={isEditing} 
-                  options={['Low', 'Medium', 'High']} 
+                <EditableInput label="Sleep Duration (Hrs)" value={formData.sleepDuration || ''} onChange={(v: string) => updateField('sleepDuration', v)} isEditing={isEditing} type="number" />
+                <EditableSelect
+                  label="Stress Level"
+                  value={formData.stressLevel || ''}
+                  onChange={(v: string) => updateField('stressLevel', v)}
+                  isEditing={isEditing}
+                  options={['Low', 'Medium', 'High']}
                 />
-                <EditableInput label="Known Allergies" value={formData.allergies || ''} onChange={v => updateField('allergies', v)} isEditing={isEditing} />
-              </div>
-            </div>
-            
-            <div className="card" style={{ padding: '2rem', borderLeft: '4px solid var(--accent-primary)', background: 'linear-gradient(90deg, rgba(59, 130, 246, 0.05) 0%, transparent 100%)' }}>
-              <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'flex-start' }}>
-                <div style={{ padding: '1rem', background: 'rgba(59, 130, 246, 0.1)', borderRadius: 'var(--radius-lg)', color: 'var(--accent-primary)' }}>
-                  <Info size={24} />
-                </div>
-                <div>
-                  <h4 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '0.5rem' }}>Security Protocol</h4>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', lineHeight: 1.6 }}>
-                    Your biometric data is encrypted locally. Any changes made to your metabolism settings will immediately recalibrate your dashboard targets and AI meal architectural plans.
-                  </p>
-                </div>
+                <EditableInput label="Known Allergies" value={formData.allergies || ''} onChange={(v: string) => updateField('allergies', v)} isEditing={isEditing} />
               </div>
             </div>
           </div>
         </div>
       </main>
+
+      <style>{`
+        .profile-layout {
+          display: grid;
+          grid-template-columns: 300px 1fr;
+          gap: 1.75rem;
+          align-items: start;
+        }
+        @media (max-width: 1020px) {
+          .profile-layout {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
     </div>
   );
 };
 
 const QuickInfoRow = ({ label, value, trend }: any) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-    <div style={{ display: 'flex', flexDirection: 'column' }}>
-      <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase' }}>{label}</span>
-      <span style={{ fontSize: '1.1rem', fontWeight: 700 }}>{value}</span>
+    <div>
+      <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase' }}>{label}</div>
+      <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{value}</div>
     </div>
-    <span style={{ 
-      fontSize: '0.7rem', 
-      fontWeight: 800, 
-      padding: '0.25rem 0.6rem', 
-      background: trend === 'Optimal' || trend === 'Active' || trend === 'Normal' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255,255,255,0.05)',
-      color: trend === 'Optimal' || trend === 'Active' || trend === 'Normal' ? 'var(--success)' : 'var(--text-dim)',
-      borderRadius: '4px',
-      textTransform: 'uppercase'
-    }}>
+    <span
+      style={{
+        fontSize: '0.72rem',
+        fontWeight: 600,
+        padding: '0.2rem 0.55rem',
+        background: 'var(--bg-surface)',
+        border: '1px solid var(--border-subtle)',
+        color: 'var(--text-muted)',
+        borderRadius: '999px',
+      }}
+    >
       {trend}
     </span>
   </div>
 );
 
 const EditableInput = ({ label, value, onChange, isEditing, type = 'text', placeholder = '' }: any) => (
-  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-    <label style={{ fontSize: '0.875rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</label>
+  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+    <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+      {label}
+    </label>
     {isEditing ? (
-      <input 
-        type={type} 
-        value={value} 
-        onChange={e => onChange(e.target.value)}
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        style={{ 
-          padding: '1rem', 
-          background: 'var(--bg-main)', 
-          border: '1px solid var(--accent-primary)', 
-          borderRadius: 'var(--radius-md)', 
-          color: 'white',
-          fontSize: '1rem',
+        style={{
+          padding: '0.75rem 0.9rem',
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-focus)',
+          borderRadius: 'var(--radius-md)',
+          fontSize: '0.92rem',
           outline: 'none',
-          boxShadow: '0 0 10px var(--accent-glow)'
-        }} 
+        }}
       />
     ) : (
-      <div style={{ padding: '1rem', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', color: 'white', fontSize: '1rem', fontWeight: 500 }}>
+      <div
+        style={{
+          padding: '0.75rem 0.9rem',
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: 'var(--radius-md)',
+          fontSize: '0.92rem',
+          fontWeight: 500,
+        }}
+      >
         {value || <span style={{ color: 'var(--text-dim)' }}>Not specified</span>}
       </div>
     )}
@@ -231,29 +469,42 @@ const EditableInput = ({ label, value, onChange, isEditing, type = 'text', place
 );
 
 const EditableSelect = ({ label, value, onChange, isEditing, options }: any) => (
-  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-    <label style={{ fontSize: '0.875rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</label>
+  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+    <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+      {label}
+    </label>
     {isEditing ? (
-      <select 
-        value={value} 
-        onChange={e => onChange(e.target.value)}
-        style={{ 
-          padding: '1rem', 
-          background: 'var(--bg-main)', 
-          border: '1px solid var(--accent-primary)', 
-          borderRadius: 'var(--radius-md)', 
-          color: 'white',
-          fontSize: '1rem',
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        style={{
+          padding: '0.75rem 0.9rem',
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-focus)',
+          borderRadius: 'var(--radius-md)',
+          fontSize: '0.92rem',
           outline: 'none',
           cursor: 'pointer',
-          boxShadow: '0 0 10px var(--accent-glow)'
-        }} 
+        }}
       >
         <option value="">Select...</option>
-        {options.map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}
+        {options.map((opt: string) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
       </select>
     ) : (
-      <div style={{ padding: '1rem', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', color: 'white', fontSize: '1rem', fontWeight: 500 }}>
+      <div
+        style={{
+          padding: '0.75rem 0.9rem',
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: 'var(--radius-md)',
+          fontSize: '0.92rem',
+          fontWeight: 500,
+        }}
+      >
         {value || <span style={{ color: 'var(--text-dim)' }}>Not specified</span>}
       </div>
     )}

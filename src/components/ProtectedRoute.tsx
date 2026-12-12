@@ -5,39 +5,40 @@ import { motion } from 'framer-motion';
 import { Activity } from 'lucide-react';
 
 export const LoadingScreen = () => (
-  <div style={{ 
-    height: '100vh', 
-    width: '100vw', 
-    background: 'var(--bg-main)', 
-    display: 'flex', 
-    flexDirection: 'column', 
-    alignItems: 'center', 
-    justifyContent: 'center',
-    gap: '2rem'
-  }}>
+  <div
+    style={{
+      height: '100vh',
+      width: '100vw',
+      background: 'var(--bg-main)',
+      color: 'var(--text-main)',
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '1.25rem',
+    }}
+  >
     <motion.div
-      animate={{ 
-        scale: [1, 1.2, 1],
-        opacity: [0.5, 1, 0.5]
-      }}
-      transition={{ 
-        duration: 2, 
-        repeat: Infinity,
-        ease: "easeInOut"
-      }}
-      style={{ 
-        padding: '1.5rem', 
-        background: 'rgba(59, 130, 246, 0.1)', 
+      animate={{ scale: [1, 1.08, 1], opacity: [0.65, 1, 0.65] }}
+      transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+      style={{
+        padding: '1.1rem',
+        background: 'var(--bg-card)',
+        border: '1px solid var(--border-subtle)',
         borderRadius: 'var(--radius-lg)',
         color: 'var(--accent-primary)',
-        boxShadow: '0 0 30px var(--accent-glow)'
+        boxShadow: 'var(--shadow-md)',
       }}
     >
-      <Activity size={48} strokeWidth={3} />
+      <Activity size={34} strokeWidth={2.5} />
     </motion.div>
     <div style={{ textAlign: 'center' }}>
-      <h2 style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: '0.1em', marginBottom: '0.5rem' }}>NUTRI MIND AI</h2>
-      <p style={{ color: 'var(--text-dim)', fontSize: '0.875rem', textTransform: 'uppercase', letterSpacing: '0.2em' }}>Initializing Metabolic Matrix...</p>
+      <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.25rem' }}>
+        Nutri Mind AI
+      </h2>
+      <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem' }}>
+        Loading your nutrition workspace...
+      </p>
     </div>
   </div>
 );

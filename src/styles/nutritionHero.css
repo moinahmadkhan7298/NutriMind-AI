@@ -1,0 +1,597 @@
+/* Unified Editorial Landing Hero - Light & Dark Theme Aware */
+
+.nutri-hero-root {
+  --card-w: clamp(148px, 13.6vw, 226px);
+  --card-h: calc(var(--card-w) * 1.24);
+
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg-main);
+  color: var(--text-main);
+  font-family: var(--font-primary);
+  user-select: none;
+  cursor: grab;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.nutri-hero-root:active {
+  cursor: grabbing;
+}
+
+.nutri-hero-root.is-focus {
+  cursor: default;
+}
+
+/* Top Nav */
+.nutri-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 120;
+  padding: 18px 28px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.nutri-hero-root.is-focus .nutri-topbar {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-8px);
+}
+
+.nutri-brand-group {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.nutri-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: -0.03em;
+  color: var(--text-main);
+}
+
+.nutri-brand-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nutri-top-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.nutri-top-links button {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.nutri-top-links button:hover {
+  color: var(--text-main);
+}
+
+.nutri-top-right {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+}
+
+.nutri-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.nutri-nav-pill:hover {
+  border-color: var(--border-focus);
+  transform: translateY(-1px);
+}
+
+.nutri-shelf-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nutri-shelf-drawer {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 14px;
+  box-shadow: var(--shadow-lg);
+  z-index: 250;
+}
+
+/* Center Hero Block */
+.nutri-hero-center {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 24px;
+  pointer-events: none;
+  transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease;
+}
+
+.nutri-hero-root.is-grid .nutri-hero-center {
+  transform: translateY(-23vh) scale(0.62);
+}
+
+.nutri-hero-root.is-focus .nutri-hero-center {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nutri-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--accent-primary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.nutri-headline {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  font-size: clamp(36px, 4.9vw, 76px);
+  line-height: 1.03;
+  letter-spacing: -0.04em;
+  color: var(--text-main);
+  max-width: 14ch;
+  margin: 0;
+}
+
+.nutri-subline {
+  margin-top: 16px;
+  font-size: clamp(14px, 1.15vw, 17px);
+  line-height: 1.55;
+  color: var(--text-muted);
+  max-width: 560px;
+}
+
+.nutri-hero-actions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.nutri-cta-primary {
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: var(--shadow-md);
+}
+
+.nutri-cta-primary:hover {
+  transform: translateY(-2px);
+}
+
+.nutri-cta-secondary {
+  height: 46px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  font-size: 0.88rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.nutri-cta-secondary:hover {
+  border-color: var(--border-focus);
+  transform: translateY(-1px);
+}
+
+.nutri-filter-pills {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  pointer-events: auto;
+  max-width: 680px;
+}
+
+.nutri-pill {
+  height: 31px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--glass-bg);
+  backdrop-filter: blur(8px);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.nutri-pill:hover {
+  color: var(--text-main);
+  border-color: var(--border-focus);
+}
+
+.nutri-pill.is-active {
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  border-color: var(--cta-bg);
+}
+
+/* Scattered Cards Stage */
+.nutri-stage {
+  position: fixed;
+  inset: 0;
+  perspective: 1700px;
+  perspective-origin: 50% 50%;
+  touch-action: none;
+  pointer-events: none;
+  z-index: 20;
+  overflow: hidden;
+}
+
+.nutri-card-shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--card-w);
+  height: var(--card-h);
+  border-radius: 18px;
+  background: rgba(20, 20, 19, 0.16);
+  filter: blur(18px);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+[data-theme='dark'] .nutri-card-shadow {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.nutri-orbit-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--card-w);
+  height: var(--card-h);
+  border-radius: 18px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-md);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: grab;
+  will-change: transform, opacity;
+  overflow: hidden;
+}
+
+.nutri-orbit-card.is-dragging {
+  cursor: grabbing;
+}
+
+.nutri-orbit-card.is-focused {
+  cursor: pointer;
+}
+
+.nutri-orbit-thumb {
+  width: 100%;
+  height: 48%;
+  border-radius: 12px;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nutri-orbit-thumb img {
+  width: 82%;
+  height: 82%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.nutri-orbit-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px 3px 2px;
+  text-align: left;
+}
+
+.nutri-orbit-eyebrow {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.nutri-orbit-title {
+  font-family: var(--font-heading);
+  font-size: clamp(13px, 1.05vw, 16px);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text-main);
+  margin-top: 2px;
+}
+
+.nutri-orbit-serving {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nutri-orbit-macros {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bottom Bar */
+.nutri-hints {
+  position: fixed;
+  left: 28px;
+  bottom: 22px;
+  z-index: 120;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-dim);
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.nutri-hero-root.is-focus .nutri-hints {
+  opacity: 0;
+}
+
+.nutri-layout-switch {
+  position: fixed;
+  right: 28px;
+  bottom: 18px;
+  z-index: 120;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  transition: opacity 0.25s ease;
+}
+
+.nutri-hero-root.is-focus .nutri-layout-switch {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nutri-layout-switch button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.nutri-layout-switch button.is-active {
+  background: var(--cta-bg);
+  color: var(--cta-text);
+}
+
+/* Tooltip */
+.nutri-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 500;
+  pointer-events: none;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+  transition: opacity 0.15s ease;
+}
+
+/* Focus Panel */
+.nutri-focus-close {
+  position: fixed;
+  top: 22px;
+  left: 28px;
+  z-index: 260;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-md);
+}
+
+.nutri-focus-panel {
+  position: fixed;
+  left: 55%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(460px, 40vw);
+  z-index: 250;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  padding: 28px;
+  box-shadow: var(--shadow-lg);
+}
+
+.nutri-focus-nav {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 260;
+  display: inline-flex;
+  gap: 10px;
+}
+
+.nutri-focus-nav button {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+}
+
+.nutri-focus-nav button:hover {
+  background: var(--cta-bg);
+  color: var(--cta-text);
+}
+
+/* Toast */
+.nutri-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%) translateY(16px);
+  z-index: 600;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: var(--shadow-md);
+  transition: opacity 0.2s ease, transform 0.25s ease;
+}
+
+.nutri-toast.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@media (max-width: 759px) {
+  .nutri-hero-root {
+    --card-w: min(31vw, 134px);
+    --card-h: calc(var(--card-w) * 1.24);
+  }
+
+  .nutri-topbar {
+    padding: 14px 16px;
+  }
+
+  .nutri-top-links,
+  .nutri-hints {
+    display: none;
+  }
+
+  .nutri-headline {
+    font-size: 9.2vw;
+  }
+
+  .nutri-layout-switch {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 16px;
+  }
+
+  .nutri-focus-panel {
+    left: 16px;
+    right: 16px;
+    top: auto;
+    bottom: 74px;
+    transform: none;
+    width: auto;
+    padding: 20px;
+  }
+}

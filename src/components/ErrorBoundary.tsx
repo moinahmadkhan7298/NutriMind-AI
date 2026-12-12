@@ -12,7 +12,7 @@ interface State {
 class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
-    error: null
+    error: null,
   };
 
   public static getDerivedStateFromError(error: Error): State {
@@ -26,40 +26,43 @@ class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div style={{ 
-          height: '100vh', 
-          width: '100vw', 
-          display: 'flex', 
-          flexDirection: 'column', 
-          alignItems: 'center', 
-          justifyContent: 'center', 
-          background: '#0a0a0a', 
-          color: 'white',
-          padding: '2rem',
-          textAlign: 'center'
-        }}>
-          <h1 style={{ fontSize: '2rem', color: '#3b82f6', marginBottom: '1rem' }}>Metabolic Engine Fault</h1>
-          <p style={{ color: '#888', maxWidth: '400px', lineHeight: 1.6, marginBottom: '2rem' }}>
-            The AI Diet Architect encountered a critical synchronization error. This is usually due to stale biometric data or a schema mismatch.
+        <div
+          style={{
+            height: '100vh',
+            width: '100vw',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'var(--bg-main)',
+            color: 'var(--text-main)',
+            padding: '2rem',
+            textAlign: 'center',
+          }}
+        >
+          <h1 style={{ fontSize: '1.85rem', marginBottom: '0.75rem' }}>
+            Something went wrong
+          </h1>
+          <p
+            style={{
+              color: 'var(--text-muted)',
+              maxWidth: '420px',
+              lineHeight: 1.6,
+              marginBottom: '1.5rem',
+            }}
+          >
+            The planner encountered an unexpected data issue. Resetting the active plan will restore your workspace safely.
           </p>
-          <button 
+          <button
             onClick={() => {
               localStorage.removeItem('nutri_active_plan_v3');
               window.location.reload();
             }}
-            style={{
-              padding: '1rem 2rem',
-              background: '#3b82f6',
-              border: 'none',
-              borderRadius: '8px',
-              color: 'white',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
+            className="btn-primary"
           >
-            RESET ARCHITECTURE & RELOAD
+            Reset Active Plan & Reload
           </button>
-          <p style={{ marginTop: '2rem', fontSize: '0.8rem', color: '#444' }}>
+          <p style={{ marginTop: '1.5rem', fontSize: '0.8rem', color: 'var(--text-dim)' }}>
             Error: {this.state.error?.message}
           </p>
         </div>
