@@ -1,13 +1,16 @@
+@import "tailwindcss";
+
 :root,
 [data-theme='light'] {
   --bg-main: #f4f1ea;
-  --bg-surface: #faf8f4;
-  --bg-card: #ffffff;
-  --bg-surface-elevated: #ece7dc;
-  --bg-tint: rgba(20, 20, 19, 0.035);
-  --bg-tint-strong: rgba(20, 20, 19, 0.06);
-  --bg-backdrop: rgba(244, 241, 234, 0.88);
-  --bg-modal-backdrop: rgba(20, 20, 19, 0.55);
+  --bg-surface: rgba(244, 241, 234, 0.72);
+  --bg-card: rgba(250, 248, 244, 0.75);
+  --bg-card-solid: #faf8f4;
+  --bg-surface-elevated: rgba(236, 231, 220, 0.72);
+  --bg-tint: rgba(20, 20, 19, 0.04);
+  --bg-tint-strong: rgba(20, 20, 19, 0.07);
+  --bg-backdrop: rgba(244, 241, 234, 0.78);
+  --bg-modal-backdrop: rgba(20, 20, 19, 0.45);
 
   --text-main: #141413;
   --text-muted: #5c5a55;
@@ -20,34 +23,36 @@
   --accent-secondary: #3b5b78;
   --accent-amber: #b8731e;
   --accent-coral: #c9523b;
-  --accent-glow: rgba(31, 111, 84, 0.12);
+  --accent-glow: rgba(31, 111, 84, 0.1);
 
   --success: #1f6f54;
   --warning: #b8731e;
   --error: #c9523b;
 
-  --border-subtle: #e2ddd2;
-  --border-focus: #141413;
+  --border-subtle: rgba(20, 20, 19, 0.08);
+  --border-focus: rgba(20, 20, 19, 0.24);
+  --inner-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.45);
 
-  --glass-bg: rgba(250, 248, 244, 0.88);
-  --glass-border: #e2ddd2;
+  --glass-bg: rgba(244, 241, 234, 0.75);
+  --glass-border: rgba(20, 20, 19, 0.08);
 
-  --shadow-sm: 0 2px 8px rgba(20, 20, 19, 0.04);
-  --shadow-md: 0 10px 26px rgba(20, 20, 19, 0.06);
-  --shadow-lg: 0 20px 44px rgba(20, 20, 19, 0.09);
+  --shadow-sm: var(--inner-highlight), 0 2px 8px rgba(20, 20, 19, 0.035);
+  --shadow-md: var(--inner-highlight), 0 10px 26px rgba(20, 20, 19, 0.06);
+  --shadow-lg: var(--inner-highlight), 0 20px 44px rgba(20, 20, 19, 0.09);
 
-  --grain-opacity: 0.25;
+  --grain-opacity: 0.24;
 }
 
 [data-theme='dark'] {
   --bg-main: #0e0f12;
-  --bg-surface: #16181d;
-  --bg-card: #16181d;
-  --bg-surface-elevated: #1e2128;
-  --bg-tint: rgba(245, 245, 242, 0.04);
+  --bg-surface: rgba(22, 24, 29, 0.68);
+  --bg-card: rgba(22, 24, 29, 0.7);
+  --bg-card-solid: #16181d;
+  --bg-surface-elevated: rgba(30, 33, 40, 0.72);
+  --bg-tint: rgba(245, 245, 242, 0.045);
   --bg-tint-strong: rgba(245, 245, 242, 0.08);
-  --bg-backdrop: rgba(14, 15, 18, 0.86);
-  --bg-modal-backdrop: rgba(0, 0, 0, 0.72);
+  --bg-backdrop: rgba(14, 15, 18, 0.76);
+  --bg-modal-backdrop: rgba(0, 0, 0, 0.68);
 
   --text-main: #f5f5f2;
   --text-muted: #a1a6b3;
@@ -60,21 +65,22 @@
   --accent-secondary: #7aa2c7;
   --accent-amber: #e2a049;
   --accent-coral: #e07058;
-  --accent-glow: rgba(46, 184, 134, 0.14);
+  --accent-glow: rgba(46, 184, 134, 0.12);
 
   --success: #2eb886;
   --warning: #e2a049;
   --error: #e07058;
 
-  --border-subtle: #262a33;
-  --border-focus: #f5f5f2;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-focus: rgba(255, 255, 255, 0.26);
+  --inner-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
 
-  --glass-bg: rgba(22, 24, 29, 0.88);
-  --glass-border: #262a33;
+  --glass-bg: rgba(22, 24, 29, 0.7);
+  --glass-border: rgba(255, 255, 255, 0.09);
 
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 10px 26px rgba(0, 0, 0, 0.36);
-  --shadow-lg: 0 20px 44px rgba(0, 0, 0, 0.48);
+  --shadow-sm: var(--inner-highlight), 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-md: var(--inner-highlight), 0 10px 26px rgba(0, 0, 0, 0.34);
+  --shadow-lg: var(--inner-highlight), 0 20px 44px rgba(0, 0, 0, 0.45);
 
   --grain-opacity: 0.04;
 }
@@ -85,26 +91,62 @@
   --radius-lg: 18px;
   --radius-xl: 26px;
 
-  --font-primary: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-heading: 'Inter Tight', 'Outfit', sans-serif;
+  --font-primary: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Kannada', 'Noto Sans Arabic', 'Noto Nastaliq Urdu', 'Noto Sans Tamil', 'Noto Sans Telugu', 'Noto Sans Malayalam', 'Noto Sans Gujarati', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Inter Tight', 'Outfit', 'Noto Sans Devanagari', 'Noto Sans Kannada', 'Noto Sans Arabic', 'Noto Nastaliq Urdu', 'Noto Sans Tamil', 'Noto Sans Telugu', 'Noto Sans Malayalam', 'Noto Sans Gujarati', 'Noto Sans Bengali', sans-serif;
 
-  --transition-smooth: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-smooth: all 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
 
-body {
-  background-color: var(--bg-main);
-  color: var(--text-main);
-  font-family: var(--font-primary);
-  line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
-  transition: background-color 0.25s ease, color 0.25s ease;
+  body {
+    background-color: var(--bg-main);
+    color: var(--text-main);
+    font-family: var(--font-primary);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--text-main);
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+    transition: var(--transition-smooth);
+  }
+
+  button {
+    cursor: pointer;
+    border: none;
+    background: none;
+    font-family: inherit;
+    color: inherit;
+    transition: var(--transition-smooth);
+  }
+
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    color: var(--text-main);
+  }
 }
 
 /* Subtle editorial paper grain across the app */
@@ -124,38 +166,27 @@ body::before {
   mix-blend-mode: screen;
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-  font-family: var(--font-heading);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  color: var(--text-main);
+/* Multilingual Script & Scoped RTL Text Legibility (Urdu, Kashmiri) */
+[data-text-dir='rtl'] h1,
+[data-text-dir='rtl'] h2,
+[data-text-dir='rtl'] h3,
+[data-text-dir='rtl'] h4,
+[data-text-dir='rtl'] h5,
+[data-text-dir='rtl'] h6,
+[data-text-dir='rtl'] .editorial-badge,
+[data-text-dir='rtl'] .nutri-eyebrow,
+[dir='rtl'] {
+  letter-spacing: 0 !important;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-  transition: var(--transition-smooth);
+[data-lang='ur'] body,
+[data-lang='ks'] body {
+  font-family: 'Noto Sans Arabic', 'Noto Nastaliq Urdu', 'Inter', system-ui, sans-serif;
+  line-height: 1.78;
 }
 
-button {
-  cursor: pointer;
-  border: none;
-  background: none;
-  font-family: inherit;
-  color: inherit;
-  transition: var(--transition-smooth);
-}
-
-input,
-select,
-textarea {
-  font-family: inherit;
-  color: var(--text-main);
+[data-lang='kn'] body {
+  font-family: 'Noto Sans Kannada', 'Inter', system-ui, sans-serif;
 }
 
 .tabular-nums {
@@ -164,13 +195,14 @@ textarea {
 
 .glass {
   background: var(--glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-sm);
 }
 
 .card {
-  background: var(--bg-card);
+  background: var(--bg-card-solid);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 1.5rem;
@@ -190,6 +222,7 @@ textarea {
   border-radius: 999px;
   font-weight: 600;
   font-size: 0.9rem;
+  border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-sm);
 }
 
@@ -206,11 +239,14 @@ textarea {
 }
 
 .btn-secondary {
-  background: var(--bg-card);
+  background: var(--glass-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--text-main);
   padding: 0.72rem 1.3rem;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--inner-highlight);
   font-weight: 600;
   font-size: 0.9rem;
 }
@@ -232,27 +268,66 @@ textarea {
   text-transform: uppercase;
 }
 
+.sayaar-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.3rem 0.72rem;
+  border-radius: 999px;
+  background: rgba(214, 198, 170, 0.26);
+  color: #6b4a1b;
+  border: 1px solid rgba(140, 90, 22, 0.2);
+}
+
+.sayaar-review-badge--high {
+  background: rgba(31, 111, 84, 0.09);
+  color: #1f6f54;
+  border: 1px solid rgba(31, 111, 84, 0.22);
+}
+
+[data-theme='dark'] .sayaar-review-badge {
+  background: rgba(226, 160, 73, 0.12);
+  color: #e8b872;
+  border: 1px solid rgba(226, 160, 73, 0.26);
+}
+
+[data-theme='dark'] .sayaar-review-badge--high {
+  background: rgba(46, 184, 134, 0.12);
+  color: #7ee0b8;
+  border: 1px solid rgba(46, 184, 134, 0.28);
+}
+
 .app-shell {
+  position: relative;
+  z-index: 1;
   display: flex;
+  flex-direction: column;
   min-height: 100vh;
-  background: var(--bg-main);
+  background: transparent;
   color: var(--text-main);
 }
 
 .app-main {
   flex: 1;
+  width: 100%;
+  max-width: none;
+  margin: 0;
   min-width: 0;
-  padding: 2.25rem 2.75rem;
+  padding: 2rem 5.25rem 6rem 28px;
   overflow-y: auto;
 }
 
-@media (max-width: 960px) {
-  .app-shell {
-    flex-direction: column;
-  }
-
+@media (max-width: 1060px) {
   .app-main {
-    padding: 1.5rem 1.25rem 4rem;
+    padding: 1.5rem 22px 6rem;
+  }
+}
+
+@media (max-width: 960px) {
+  .app-main {
+    padding: 1.35rem 18px 6rem;
   }
 }
 
@@ -273,4 +348,28 @@ textarea {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-dim);
+}
+
+/* SAYAAR AI Prompt Box scoped scrollbar & focus rules */
+.sayaar-prompt-textarea::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sayaar-prompt-textarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sayaar-prompt-textarea::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 999px;
+}
+
+.sayaar-prompt-textarea::-webkit-scrollbar-thumb:hover {
+  background: var(--border-focus);
+}
+
+.sayaar-prompt-textarea:focus-visible,
+.sayaar-prompt-shell button:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
 }

@@ -1214,9 +1214,9 @@ export const FolioRoomHero: React.FC = () => {
             type="button"
             className="folio-app-link"
             onClick={() => navigate(user ? '/dashboard' : '/login')}
-            title="Open Nutri Mind AI"
+            title="Open NUTRI-MIND AI"
           >
-            {user ? 'Dashboard' : 'Nutri App'} <ArrowRight size={13} />
+            {user ? 'Dashboard' : 'NUTRI-MIND AI'} <ArrowRight size={13} />
           </button>
 
           <div className="folio-shelf-wrap">

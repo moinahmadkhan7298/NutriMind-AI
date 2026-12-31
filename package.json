@@ -1,7 +1,7 @@
 {
-  "name": "nutri-ai",
+  "name": "nutri-mind-ai",
   "version": "1.0.0",
-  "description": "",
+  "description": "NUTRI-MIND AI — Personalized Diet Planning, Nutrition Analytics & SAYAAR Agent",
   "main": "index.js",
   "type": "commonjs",
   "scripts": {
@@ -13,6 +13,8 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@radix-ui/react-dialog": "^1.3.8",
+    "@radix-ui/react-tooltip": "^1.5.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
@@ -30,6 +32,8 @@
     "vite": "^8.0.12"
   },
   "devDependencies": {
-    "@types/jspdf": "^1.3.3"
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/jspdf": "^1.3.3",
+    "tailwindcss": "^4.3.5"
   }
 }

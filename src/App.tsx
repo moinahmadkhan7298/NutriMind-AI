@@ -9,22 +9,27 @@ import Profile from './pages/Profile';
 import SeniorCare from './pages/SeniorCare';
 import { AuthProvider } from './hooks/useAuth';
 import { ThemeProvider } from './hooks/useTheme';
-import AIAssistant from './components/AIAssistant';
+import { LanguageProvider } from './hooks/useLanguage';
+import SayaarAgent from './components/AIAssistant';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
+import { GradientWave } from '@/components/ui/gradient-wave';
 
+// SAYAAR Nutrition Agent & Vision Scanner (active on authenticated workspace routes)
 function AssistantGate() {
   const { pathname } = useLocation();
   if (pathname === '/') return null;
-  return <AIAssistant />;
+  return <SayaarAgent />;
 }
 
 function App() {
   return (
     <ThemeProvider>
-      <Router>
+      <LanguageProvider>
+        <Router>
         <ErrorBoundary>
           <AuthProvider>
+            <GradientWave />
             <Routes>
               <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
@@ -130,6 +135,7 @@ function App() {
           </AuthProvider>
         </ErrorBoundary>
       </Router>
+      </LanguageProvider>
     </ThemeProvider>
   );
 }

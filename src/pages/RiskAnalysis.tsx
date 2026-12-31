@@ -220,7 +220,7 @@ const RiskAnalysis = () => {
                 gap: '0.4rem',
               }}
             >
-              <ShieldAlert size={15} /> Preventive Nutrition Screening
+              <ShieldAlert size={15} /> NUTRI-MIND AI · Preventive Nutrition Screening
             </p>
             <h1 style={{ fontSize: 'clamp(1.75rem, 2.8vw, 2.5rem)', fontWeight: 700 }}>
               Risk Analysis
@@ -278,7 +278,7 @@ const RiskAnalysis = () => {
             <h2 style={{ fontSize: '1.45rem', marginBottom: '0.45rem' }}>
               Actionable Nutritional Outlook
             </h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.94rem', maxWidth: '620px' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.94rem' }}>
               Evaluated from your <strong>{user.dietPreference || 'Balanced'}</strong> profile, active meal plan, and today&apos;s logged intake. Use the food adjustments below to improve any category marked <em>Watch</em>.
             </p>
           </div>
@@ -288,7 +288,7 @@ const RiskAnalysis = () => {
         <section
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
             gap: '1.25rem',
             marginBottom: '1.75rem',
           }}

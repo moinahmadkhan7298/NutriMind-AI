@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trash2,
@@ -7,8 +8,6 @@ import {
   ChevronDown,
   CheckCircle,
   ShoppingBag,
-  Activity,
-  Info,
   Sparkles,
   Target,
   ArrowLeftRight,
@@ -16,6 +15,10 @@ import {
   ExternalLink,
   Copy,
   Check,
+  TrendingDown,
+  X,
+  AlertCircle,
+  Plus,
 } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -24,7 +27,13 @@ import { calculateTargets } from '../utils/calculations';
 import { LoadingScreen } from '../components/ProtectedRoute';
 import { exportPlanToPDF } from '../utils/pdfGenerator';
 import { mealDatabase, MealEntry } from '../data/meal-database';
-import { getQuickBuyLinks } from '../utils/quickBuyLinks';
+import { foodDatabase } from '../data/food-database';
+import { getInrRateAdjustment } from '../utils/inrPricing';
+import {
+  getQuickBuyLinks,
+  getPlatformPriceComparison,
+  lookupMatchedFoodInr,
+} from '../utils/quickBuyLinks';
 
 const goals = [
   'Muscle gain',
@@ -48,6 +57,7 @@ const isMealCompatible = (mealDiet: string, userDiet?: string): boolean => {
 };
 
 const DietPlanner = () => {
+  const location = useLocation();
   const {
     user,
     isLoading,
@@ -58,10 +68,20 @@ const DietPlanner = () => {
     removeFromPlan,
   } = useAuth();
 
-  const [activeGoal, setActiveGoal] = useState<UserProfile['goal']>(user?.goal || 'Muscle gain');
+  const [activeGoal, setActiveGoal] = useState<UserProfile['goal']>(() => {
+    const g = new URLSearchParams(window.location.search).get('goal');
+    if (g && goals.includes(g)) return g as UserProfile['goal'];
+    return user?.goal || 'Muscle gain';
+  });
   const [viewMode, setViewMode] = useState<'daily' | 'weekly'>('daily');
   const [bannerMessage, setBannerMessage] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [expandedPriceItemId, setExpandedPriceItemId] = useState<string | null>(null);
+  const [comparePricesOpen, setComparePricesOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash === '#groceries' || new URLSearchParams(window.location.search).get('compare') === '1';
+  });
+  const [inrFactor, setInrFactor] = useState<number>(1);
   const [expandedSlots, setExpandedSlots] = useState<string[]>([
     'breakfast',
     'snack',
@@ -70,10 +90,37 @@ const DietPlanner = () => {
   ]);
 
   useEffect(() => {
+    if (location.hash === '#groceries' || new URLSearchParams(location.search).get('compare') === '1') {
+      setComparePricesOpen(true);
+    }
+  }, [location.hash, location.search]);
+
+  useEffect(() => {
+    let active = true;
+    getInrRateAdjustment()
+      .then((res) => {
+        if (active && Number.isFinite(res.factor)) {
+          setInrFactor(res.factor);
+        }
+      })
+      .catch(() => {
+        /* fallback factor = 1 */
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const paramGoal = new URLSearchParams(location.search).get('goal');
+    if (paramGoal && goals.includes(paramGoal)) {
+      setActiveGoal(paramGoal as UserProfile['goal']);
+      return;
+    }
     if (user?.goal) {
       setActiveGoal(user.goal);
     }
-  }, [user?.goal]);
+  }, [user?.goal, location.search]);
 
   // Ensure an active plan is always present on first visit
   useEffect(() => {
@@ -211,6 +258,63 @@ const DietPlanner = () => {
     flashBanner(`Swapped "${currentItem?.name || slot}" → "${replacement.name}"`);
   };
 
+  const handleAutoFillSlot = (slot: 'breakfast' | 'snack' | 'lunch' | 'dinner') => {
+    if (!currentPlan) {
+      generatePlan(activeGoal);
+      return;
+    }
+
+    const allergies = (user.allergies || '')
+      .toLowerCase()
+      .split(/[,;/]+/)
+      .map((s) => s.trim())
+      .filter((s) => s && !['none', 'nil', 'na', 'n/a', 'no'].includes(s));
+
+    let candidates = mealDatabase.filter((m) => {
+      if (m.type !== slot) return false;
+      if (!isMealCompatible(m.dietType, user.dietPreference)) return false;
+      const hay = [...m.allergens, ...m.ingredients, m.name].join(' ').toLowerCase();
+      return !allergies.some((a) => hay.includes(a));
+    });
+
+    if (candidates.length === 0) {
+      candidates = mealDatabase.filter(
+        (m) => m.type === slot && isMealCompatible(m.dietType, user.dietPreference)
+      );
+    }
+    if (candidates.length === 0) return;
+
+    candidates.sort((a, b) => {
+      const score = (m: MealEntry) => {
+        let s = m.protein * 2.5;
+        if (activeGoal === 'Muscle gain' || activeGoal === 'Weight gain') {
+          s += m.calories * 0.05;
+        } else if (activeGoal === 'Weight loss' || activeGoal === 'Muscle loss') {
+          s += m.fiber * 3 - m.calories * 0.04;
+        }
+        return s;
+      };
+      return score(b) - score(a);
+    });
+
+    const chosen = candidates[0];
+    const updatedSlot = [{ ...chosen, id: `autofill-${slot}-${Date.now()}` }];
+    const updatedMeals = { ...currentPlan.meals, [slot]: updatedSlot };
+    const allMeals = [
+      ...(updatedMeals.breakfast || []),
+      ...(updatedMeals.snack || []),
+      ...(updatedMeals.lunch || []),
+      ...(updatedMeals.dinner || []),
+    ];
+
+    setPlanDirectly({
+      ...currentPlan,
+      meals: updatedMeals,
+      groceryList: Array.from(new Set(allMeals.flatMap((m) => m.ingredients || []))),
+    });
+    flashBanner(`Added "${chosen.name}" to ${slot}`);
+  };
+
   const handleAutoBalance = () => {
     if (!currentPlan) {
       generatePlan(activeGoal);
@@ -326,7 +430,7 @@ const DietPlanner = () => {
                 marginBottom: '0.35rem',
               }}
             >
-              Instant Goal Architecture · {user.dietPreference || 'All Diets'}
+              NUTRI-MIND AI · Instant Goal Architecture · {user.dietPreference || 'All Diets'}
             </p>
             <h1 style={{ fontSize: 'clamp(1.75rem, 2.8vw, 2.5rem)', fontWeight: 700 }}>
               Diet Planner
@@ -375,6 +479,16 @@ const DietPlanner = () => {
                 Weekly View
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setComparePricesOpen(true)}
+              className="btn-primary"
+              disabled={!currentPlan}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.52rem 1rem', fontSize: '0.82rem' }}
+            >
+              <ShoppingBag size={15} /> Compare Prices
+            </button>
 
             <button
               type="button"
@@ -465,10 +579,19 @@ const DietPlanner = () => {
             ))}
           </section>
         ) : (
-          <div className="planner-layout">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.4rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-                <h2 style={{ fontSize: '1.3rem' }}>Daily Meal Schedule</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.4rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <h2 style={{ fontSize: '1.3rem' }}>Daily Meal Schedule</h2>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => setComparePricesOpen(true)}
+                  className="btn-secondary"
+                  disabled={!currentPlan}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                >
+                  <ShoppingBag size={15} /> Compare Prices ({currentPlan?.groceryList?.length || 0})
+                </button>
                 <button
                   type="button"
                   onClick={handleAutoBalance}
@@ -478,187 +601,262 @@ const DietPlanner = () => {
                   <Sparkles size={15} /> Auto-Balance Macros
                 </button>
               </div>
-
-              {currentPlan && (
-                <>
-                  {/* Recommendation Rationale Card */}
-                  <div className="card" style={{ padding: '1.4rem 1.6rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.85rem' }}>
-                      <div>
-                        <p style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--accent-primary)' }}>
-                          Recommendation Summary
-                        </p>
-                        <h3 style={{ fontSize: '1.2rem', marginTop: '0.2rem' }}>{recommendationHeadline}</h3>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '0.65rem' }}>
-                        <MatchBadge label="Calorie Match" pct={calAccuracy} delta={calDelta} unit="kcal" />
-                        <MatchBadge label="Protein Match" pct={proAccuracy} delta={proDelta} unit="g" />
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
-                      {rationaleTags.map((tag) => (
-                        <span
-                          key={tag}
-                          style={{
-                            fontSize: '0.74rem',
-                            fontWeight: 600,
-                            padding: '0.25rem 0.65rem',
-                            borderRadius: '999px',
-                            background: 'var(--bg-surface)',
-                            border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-muted)',
-                          }}
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Live Macro Totals vs Target */}
-                  <div className="card tabular-nums" style={{ padding: '1.4rem 1.6rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '1rem' }}>
-                    <StatBox label="Calories" value={totals.cal} target={currentPlan.targetCalories} unit="kcal" color="var(--accent-amber)" />
-                    <StatBox label="Protein" value={totals.p} target={currentPlan.targetProtein} unit="g" color="var(--accent-primary)" />
-                    <StatBox label="Carbs" value={totals.c} target={currentPlan.targetCarbs} unit="g" color="var(--accent-secondary)" />
-                    <StatBox label="Fats" value={totals.f} target={currentPlan.targetFats} unit="g" color="var(--accent-coral)" />
-                  </div>
-
-                  {/* Meal Slots with Quick-Buy Links */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    {(
-                      [
-                        { key: 'breakfast', label: 'Breakfast' },
-                        { key: 'snack', label: 'Mid-Day / Snacks' },
-                        { key: 'lunch', label: 'Lunch' },
-                        { key: 'dinner', label: 'Dinner' },
-                      ] as const
-                    ).map((slot) => (
-                      <InventorySlot
-                        key={slot.key}
-                        slotKey={slot.key}
-                        label={slot.label}
-                        items={currentPlan.meals?.[slot.key] || []}
-                        isExpanded={expandedSlots.includes(slot.key)}
-                        onToggle={() => toggleSlot(slot.key)}
-                        onSwap={(id: string) => handleSwapMeal(slot.key, id)}
-                        onRemove={(id: string) => removeFromPlan(slot.key, id)}
-                        copiedKey={copiedKey}
-                        onCopy={handleCopyItem}
-                      />
-                    ))}
-                  </div>
-                </>
-              )}
             </div>
 
-            {/* Sidebar Grocery Checklist with Quick-Buy Links */}
-            <aside style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              <div className="card" style={{ padding: '1.4rem' }}>
-                <h3 style={{ fontSize: '1.05rem', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <ShoppingBag size={17} color="var(--accent-primary)" /> Grocery Checklist & Quick-Buy
-                </h3>
-                <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
-                  Order ingredients directly or copy to paste into mobile delivery apps.
-                </p>
+            {currentPlan && (
+              <>
+                {/* Recommendation Rationale Card */}
+                <div className="card" style={{ padding: '1.3rem 1.5rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.75rem' }}>
+                    <div>
+                      <p style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--accent-primary)' }}>
+                        Recommendation Summary
+                      </p>
+                      <h3 style={{ fontSize: '1.15rem', marginTop: '0.2rem' }}>{recommendationHeadline}</h3>
+                    </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-                  {(currentPlan?.groceryList || []).map((item, i) => {
-                    const links = getQuickBuyLinks(item);
-                    const key = `grocery-${i}-${item}`;
-                    const isCopied = copiedKey === key;
-                    return (
-                      <div
-                        key={key}
+                    <div style={{ display: 'flex', gap: '0.65rem' }}>
+                      <MatchBadge label="Calorie Match" pct={calAccuracy} delta={calDelta} unit="kcal" />
+                      <MatchBadge label="Protein Match" pct={proAccuracy} delta={proDelta} unit="g" />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                    {rationaleTags.map((tag) => (
+                      <span
+                        key={tag}
                         style={{
-                          padding: '0.65rem 0.75rem',
-                          borderRadius: 'var(--radius-md)',
+                          fontSize: '0.74rem',
+                          fontWeight: 600,
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '999px',
                           background: 'var(--bg-surface)',
                           border: '1px solid var(--border-subtle)',
+                          color: 'var(--text-muted)',
                         }}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.45rem' }}>
-                          <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                            {item}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyItem(item, key)}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.25rem',
-                              fontSize: '0.7rem',
-                              fontWeight: 600,
-                              padding: '0.2rem 0.5rem',
-                              borderRadius: '999px',
-                              background: isCopied ? 'var(--accent-primary)' : 'var(--bg-card)',
-                              color: isCopied ? '#ffffff' : 'var(--text-muted)',
-                              border: '1px solid var(--border-subtle)',
-                            }}
-                          >
-                            {isCopied ? <Check size={11} /> : <Copy size={11} />}
-                            {isCopied ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
-                          {links.map((link) => (
-                            <a
-                              key={link.platform}
-                              href={link.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.22rem',
-                                fontSize: '0.68rem',
-                                fontWeight: 600,
-                                padding: '0.2rem 0.5rem',
-                                borderRadius: '6px',
-                                background: 'var(--bg-card)',
-                                border: '1px solid var(--border-subtle)',
-                                color: 'var(--text-muted)',
-                              }}
-                            >
-                              {link.shortLabel} <ExternalLink size={10} />
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {(!currentPlan || currentPlan.groceryList.length === 0) && (
-                    <p style={{ fontSize: '0.84rem', color: 'var(--text-dim)' }}>No grocery items mapped yet.</p>
-                  )}
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="card" style={{ padding: '1.35rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--accent-primary)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.45rem' }}>
-                  <Info size={15} /> Target Alignment
+                {/* Compact Macro Totals vs Target */}
+                <div className="card tabular-nums" style={{ padding: '1.25rem 1.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem' }}>
+                  <StatBox label="Calories" value={totals.cal} target={currentPlan.targetCalories} unit="kcal" color="var(--accent-amber)" />
+                  <StatBox label="Protein" value={totals.p} target={currentPlan.targetProtein} unit="g" color="var(--accent-primary)" />
+                  <StatBox label="Carbs" value={totals.c} target={currentPlan.targetCarbs} unit="g" color="var(--accent-secondary)" />
+                  <StatBox label="Fats" value={totals.f} target={currentPlan.targetFats} unit="g" color="var(--accent-coral)" />
                 </div>
-                <p className="tabular-nums" style={{ fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
-                  Current meals deliver <strong>{totals.cal} kcal</strong> ({calDelta >= 0 ? `+${calDelta}` : calDelta} vs {targetCal} kcal) and{' '}
-                  <strong>{totals.p}g protein</strong> ({proDelta >= 0 ? `+${proDelta}` : proDelta}g vs {targetPro}g).
-                </p>
-              </div>
-            </aside>
+
+                {/* Decluttered Meal Slots */}
+                <div className="planner-meals-grid">
+                  {(
+                    [
+                      { key: 'breakfast', label: 'Breakfast' },
+                      { key: 'snack', label: 'Mid-Day / Snacks' },
+                      { key: 'lunch', label: 'Lunch' },
+                      { key: 'dinner', label: 'Dinner' },
+                    ] as const
+                  ).map((slot) => (
+                    <InventorySlot
+                      key={slot.key}
+                      slotKey={slot.key}
+                      label={slot.label}
+                      items={currentPlan.meals?.[slot.key] || []}
+                      isExpanded={expandedSlots.includes(slot.key)}
+                      onToggle={() => toggleSlot(slot.key)}
+                      onSwap={(id: string) => handleSwapMeal(slot.key, id)}
+                      onRemove={(id: string) => removeFromPlan(slot.key, id)}
+                      onAutoFill={() => handleAutoFillSlot(slot.key)}
+                      expandedPriceItemId={expandedPriceItemId}
+                      onToggleComparePrice={(itemKey: string) =>
+                        setExpandedPriceItemId((prev) => (prev === itemKey ? null : itemKey))
+                      }
+                      copiedKey={copiedKey}
+                      onCopy={handleCopyItem}
+                      inrFactor={inrFactor}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         )}
       </main>
 
+      {/* On-Demand Compare Prices Drawer / Modal */}
+      {comparePricesOpen && (
+        <div
+          onClick={() => setComparePricesOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Compare Grocery Prices"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 450,
+            background: 'var(--bg-modal-backdrop)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            display: 'flex',
+            justifyContent: 'flex-end',
+          }}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(540px, 100vw)',
+              height: '100vh',
+              overflowY: 'auto',
+              background: 'var(--bg-card-solid)',
+              borderLeft: '1px solid var(--border-subtle)',
+              boxShadow: 'var(--shadow-lg)',
+              padding: '1.6rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1.1rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
+              <div>
+                <h2 style={{ fontSize: '1.3rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <ShoppingBag size={18} color="var(--accent-primary)" /> Compare Grocery Prices
+                </h2>
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                  On-demand links &amp; estimated INR prices for your {activeGoal} checklist.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setComparePricesOpen(false)}
+                aria-label="Close price comparison"
+                style={{
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '999px',
+                  background: 'var(--bg-tint)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Reference / Staleness Label */}
+            <div
+              style={{
+                padding: '0.68rem 0.85rem',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-tint)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.5rem',
+                fontSize: '0.76rem',
+                color: 'var(--text-muted)',
+              }}
+            >
+              <AlertCircle size={15} color="var(--accent-amber)" style={{ flexShrink: 0, marginTop: '1px' }} />
+              <span>
+                <strong>Reference estimate</strong> (cached regional baseline; not live store inventory). Final price, availability, and surge fees are determined by each delivery app at checkout.
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {(currentPlan?.groceryList || []).map((item, i) => {
+                const links = getQuickBuyLinks(item);
+                const key = `grocery-${i}-${item}`;
+                const isCopied = copiedKey === key;
+                return (
+                  <div
+                    key={key}
+                    style={{
+                      padding: '0.85rem 0.95rem',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-main)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                      <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                        {item}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyItem(item, key)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.25rem',
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          padding: '0.24rem 0.58rem',
+                          borderRadius: '999px',
+                          background: isCopied ? 'var(--accent-primary)' : 'var(--bg-card-solid)',
+                          color: isCopied ? '#ffffff' : 'var(--text-muted)',
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        {isCopied ? <Check size={11} /> : <Copy size={11} />}
+                        {isCopied ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.38rem' }}>
+                      {links.map((link) => (
+                        <a
+                          key={link.platform}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.24rem',
+                            fontSize: '0.7rem',
+                            fontWeight: 600,
+                            padding: '0.24rem 0.55rem',
+                            borderRadius: '6px',
+                            background: 'var(--bg-card-solid)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-main)',
+                          }}
+                        >
+                          {link.platform} <ExternalLink size={10} color="var(--text-dim)" />
+                        </a>
+                      ))}
+                    </div>
+
+                    <PlatformPriceComparisonStrip
+                      itemName={item}
+                      inrFactor={inrFactor}
+                      compact
+                    />
+                  </div>
+                );
+              })}
+              {(!currentPlan || currentPlan.groceryList.length === 0) && (
+                <p style={{ fontSize: '0.84rem', color: 'var(--text-dim)' }}>No grocery items mapped yet.</p>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
       <style>{`
-        .planner-layout {
+        .planner-meals-grid {
           display: grid;
-          grid-template-columns: 1fr 370px;
-          gap: 1.75rem;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 1.15rem;
           align-items: start;
         }
-        @media (max-width: 1100px) {
-          .planner-layout {
+        @media (max-width: 1120px) {
+          .planner-meals-grid {
             grid-template-columns: 1fr;
           }
         }
@@ -716,6 +914,126 @@ const StatBox = ({ label, value, target, unit, color }: any) => (
   </div>
 );
 
+const PlatformPriceComparisonStrip: React.FC<{
+  itemName: string;
+  baseInr?: number;
+  caloriesHint?: number;
+  inrFactor: number;
+  compact?: boolean;
+}> = ({ itemName, baseInr, caloriesHint, inrFactor, compact = false }) => {
+  const [showBreakdown, setShowBreakdown] = useState(!compact);
+
+  const comparison = useMemo(() => {
+    const matchedBase = baseInr ?? lookupMatchedFoodInr(itemName, foodDatabase);
+    return getPlatformPriceComparison(itemName, matchedBase, inrFactor, caloriesHint);
+  }, [itemName, baseInr, inrFactor, caloriesHint]);
+
+  return (
+    <div
+      className="tabular-nums"
+      style={{
+        marginTop: compact ? '0.45rem' : '0.15rem',
+        padding: compact ? '0.45rem 0.55rem' : '0.55rem 0.7rem',
+        borderRadius: 'var(--radius-sm)',
+        background: 'var(--bg-card)',
+        border: '1px solid var(--border-subtle)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '0.4rem',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.4rem',
+        }}
+      >
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+              fontSize: compact ? '0.68rem' : '0.73rem',
+              fontWeight: 700,
+              color: 'var(--accent-primary)',
+              background: 'var(--bg-tint)',
+              padding: '0.16rem 0.5rem',
+              borderRadius: '999px',
+            }}
+          >
+            <TrendingDown size={11} />
+            Best Price: {comparison.bestQuote.platform} · ₹{comparison.bestQuote.totalPrice}
+          </span>
+          <span style={{ fontSize: compact ? '0.68rem' : '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            (Save ₹{comparison.savingsVsAvg} vs avg ₹{comparison.averageTotal})
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowBreakdown((v) => !v)}
+          style={{
+            fontSize: '0.68rem',
+            fontWeight: 600,
+            color: 'var(--text-dim)',
+            textDecoration: 'underline',
+            textUnderlineOffset: '2px',
+          }}
+        >
+          {showBreakdown ? 'Hide 4-app breakdown' : 'Compare all 4'}
+        </button>
+      </div>
+
+      {showBreakdown && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: compact ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(130px, 1fr))',
+            gap: '0.35rem',
+          }}
+        >
+          {comparison.quotes.map((quote) => {
+            const isBest = quote.platform === comparison.bestQuote.platform;
+            return (
+              <a
+                key={quote.platform}
+                href={quote.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Item ₹${quote.itemPrice} + Delivery ₹${quote.deliveryFee} + Pack ₹${quote.packFee}`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.3rem',
+                  padding: '0.28rem 0.48rem',
+                  borderRadius: '6px',
+                  fontSize: '0.7rem',
+                  background: isBest ? 'var(--bg-tint)' : 'var(--bg-surface)',
+                  border: isBest ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
+                  color: isBest ? 'var(--accent-primary)' : 'var(--text-muted)',
+                  fontWeight: isBest ? 700 : 500,
+                }}
+              >
+                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {compact ? quote.shortLabel : quote.platform}
+                </span>
+                <span style={{ color: isBest ? 'var(--accent-primary)' : 'var(--text-main)', fontWeight: 700 }}>
+                  ₹{quote.totalPrice}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const InventorySlot = ({
   slotKey,
   label,
@@ -724,8 +1042,12 @@ const InventorySlot = ({
   onToggle,
   onSwap,
   onRemove,
+  onAutoFill,
+  expandedPriceItemId,
+  onToggleComparePrice,
   copiedKey,
   onCopy,
+  inrFactor,
 }: any) => (
   <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
     <div
@@ -760,22 +1082,53 @@ const InventorySlot = ({
     </div>
 
     {isExpanded && (
-      <div style={{ padding: '1rem 1.4rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+      <div style={{ padding: '1rem 1.4rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         {!items || items.length === 0 ? (
-          <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', textAlign: 'center', padding: '1rem' }}>
-            No meals assigned to this slot.
-          </p>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+              padding: '0.85rem 1rem',
+              borderRadius: 'var(--radius-md)',
+              border: '1px dashed var(--border-subtle)',
+              background: 'var(--bg-main)',
+            }}
+          >
+            <p style={{ color: 'var(--text-dim)', fontSize: '0.84rem' }}>
+              No meals assigned to {label}.
+            </p>
+            <button
+              type="button"
+              onClick={onAutoFill}
+              className="btn-secondary"
+              style={{
+                padding: '0.38rem 0.85rem',
+                fontSize: '0.76rem',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+              }}
+            >
+              <Plus size={13} /> Add / Auto-fill
+            </button>
+          </div>
         ) : (
           items.map((item: any) => {
-            const links = getQuickBuyLinks(item.name || '');
-            const copyId = `meal-${slotKey}-${item.id}`;
+            const itemPriceKey = `${slotKey}-${item.id}`;
+            const isPriceOpen = expandedPriceItemId === itemPriceKey;
+            const links = isPriceOpen ? getQuickBuyLinks(item.name || '') : [];
+            const copyId = `meal-${itemPriceKey}`;
             const isCopied = copiedKey === copyId;
+
             return (
               <div
                 key={item.id}
                 style={{
-                  padding: '0.95rem 1rem',
-                  background: 'var(--bg-surface)',
+                  padding: '0.88rem 1rem',
+                  background: 'var(--bg-main)',
                   border: '1px solid var(--border-subtle)',
                   borderRadius: 'var(--radius-md)',
                   display: 'flex',
@@ -784,47 +1137,55 @@ const InventorySlot = ({
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.85rem' }}>
-                  <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'center', minWidth: 0 }}>
-                    <div
-                      style={{
-                        width: '36px',
-                        height: '36px',
-                        borderRadius: '50%',
-                        background: 'var(--bg-tint)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--accent-primary)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Activity size={16} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      <h4
+                        title={item.name}
+                        style={{
+                          fontSize: '0.95rem',
+                          fontWeight: 700,
+                          maxWidth: '100%',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {item.name}
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => onToggleComparePrice(itemPriceKey)}
+                        style={{
+                          fontSize: '0.74rem',
+                          fontWeight: 600,
+                          color: isPriceOpen ? 'var(--accent-primary)' : 'var(--text-muted)',
+                          textDecoration: 'underline',
+                          textUnderlineOffset: '2px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {isPriceOpen ? '(Hide prices)' : '(Compare prices)'}
+                      </button>
+                      {(item.tags?.includes('high-protein') || item.isHighProtein) && (
+                        <span
+                          className="editorial-badge"
+                          style={{ background: 'var(--bg-tint)', color: 'var(--accent-primary)', fontSize: '0.6rem' }}
+                        >
+                          High Protein
+                        </span>
+                      )}
                     </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <h4 style={{ fontSize: '0.95rem', fontWeight: 700 }}>{item.name}</h4>
-                        {(item.tags?.includes('high-protein') || item.isHighProtein) && (
-                          <span
-                            className="editorial-badge"
-                            style={{ background: 'var(--bg-tint)', color: 'var(--accent-primary)', fontSize: '0.62rem' }}
-                          >
-                            High Protein
-                          </span>
-                        )}
-                      </div>
-                      <p className="tabular-nums" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                        {Math.round(item.calories || 0)} kcal · {Math.round(item.protein || 0)}g P · {Math.round(item.carbs || 0)}g C · {Math.round(item.fats || 0)}g F
-                        {item.servingSize ? ` · ${item.servingSize}` : ''}
-                      </p>
-                    </div>
+                    <p className="tabular-nums" style={{ fontSize: '0.77rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                      {Math.round(item.calories || 0)} kcal · {Math.round(item.protein || 0)}g P · {Math.round(item.carbs || 0)}g C · {Math.round(item.fats || 0)}g F
+                    </p>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
                     <button
                       type="button"
                       onClick={() => onSwap(item.id)}
                       className="btn-secondary"
-                      style={{ padding: '0.35rem 0.65rem', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                      style={{ padding: '0.34rem 0.65rem', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
                       title="Swap meal"
                     >
                       <ArrowLeftRight size={13} /> Swap
@@ -835,68 +1196,84 @@ const InventorySlot = ({
                       aria-label={`Remove ${item.name}`}
                       style={{ padding: '0.4rem', color: 'var(--text-dim)' }}
                     >
-                      <Trash2 size={16} />
+                      <Trash2 size={15} />
                     </button>
                   </div>
                 </div>
 
-                {/* Quick-Buy Links & Copy Item */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    paddingTop: '0.5rem',
-                    borderTop: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase', marginRight: '0.2rem' }}>
-                    Quick Buy:
-                  </span>
-                  {links.map((link) => (
-                    <a
-                      key={link.platform}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.25rem',
-                        fontSize: '0.72rem',
-                        fontWeight: 600,
-                        padding: '0.24rem 0.6rem',
-                        borderRadius: '999px',
-                        background: 'var(--bg-card)',
-                        border: '1px solid var(--border-subtle)',
-                        color: 'var(--text-main)',
-                      }}
-                    >
-                      {link.platform} <ExternalLink size={10} color="var(--text-dim)" />
-                    </a>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => onCopy(item.name, copyId)}
+                {/* On-Demand Per-Meal Details & Platform Price Comparison */}
+                {isPriceOpen && (
+                  <div
                     style={{
-                      marginLeft: 'auto',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.28rem',
-                      fontSize: '0.72rem',
-                      fontWeight: 600,
-                      padding: '0.24rem 0.6rem',
-                      borderRadius: '999px',
-                      background: isCopied ? 'var(--accent-primary)' : 'var(--bg-card)',
-                      border: '1px solid var(--border-subtle)',
-                      color: isCopied ? '#ffffff' : 'var(--text-muted)',
+                      paddingTop: '0.6rem',
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.5rem',
                     }}
                   >
-                    {isCopied ? <Check size={11} /> : <Copy size={11} />}
-                    {isCopied ? 'Copied' : 'Copy item'}
-                  </button>
-                </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      <span>
+                        {item.servingSize ? `Serving: ${item.servingSize}` : '1 serving'}
+                        {Array.isArray(item.ingredients) && item.ingredients.length > 0
+                          ? ` · ${item.ingredients.join(', ')}`
+                          : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onCopy(item.name, copyId)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.25rem',
+                          fontSize: '0.7rem',
+                          fontWeight: 600,
+                          padding: '0.2rem 0.55rem',
+                          borderRadius: '999px',
+                          background: isCopied ? 'var(--accent-primary)' : 'var(--bg-card-solid)',
+                          border: '1px solid var(--border-subtle)',
+                          color: isCopied ? '#ffffff' : 'var(--text-muted)',
+                        }}
+                      >
+                        {isCopied ? <Check size={11} /> : <Copy size={11} />}
+                        {isCopied ? 'Copied' : 'Copy item'}
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.38rem' }}>
+                      {links.map((link) => (
+                        <a
+                          key={link.platform}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.24rem',
+                            fontSize: '0.7rem',
+                            fontWeight: 600,
+                            padding: '0.22rem 0.56rem',
+                            borderRadius: '999px',
+                            background: 'var(--bg-card-solid)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-main)',
+                          }}
+                        >
+                          {link.platform} <ExternalLink size={10} color="var(--text-dim)" />
+                        </a>
+                      ))}
+                    </div>
+
+                    <PlatformPriceComparisonStrip
+                      itemName={item.name || ''}
+                      baseInr={item.priceInrPer100g}
+                      caloriesHint={item.calories}
+                      inrFactor={inrFactor}
+                      compact
+                    />
+                  </div>
+                )}
               </div>
             );
           })

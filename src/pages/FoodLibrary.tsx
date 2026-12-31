@@ -1,10 +1,9 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
   Filter,
   ChevronRight,
-  ChevronLeft,
   Info,
   Plus,
   Activity,
@@ -17,17 +16,26 @@ import {
   ArrowUpDown,
   Dumbbell,
   IndianRupee,
+  ClipboardCheck,
+  Download,
+  BookmarkCheck,
+  Trash2,
+  ChevronUp,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { foodDatabase, FoodItem } from '../data/food-database';
 import { useAuth } from '../hooks/useAuth';
 import { LoadingScreen } from '../components/ProtectedRoute';
+import { exportSelectedDietToPDF } from '../utils/pdfGenerator';
 import {
   formatInrPer100,
   getInrRateAdjustment,
   InrRateStatus,
 } from '../utils/inrPricing';
+import { handleFoodPhotoError } from '../utils/foodPhotos';
 
 const slots = [
   { id: 'breakfast', label: 'Breakfast' },
@@ -36,10 +44,9 @@ const slots = [
   { id: 'snack', label: 'Mid-Day / Snack' },
 ];
 
-const PAGE_SIZE = 48;
-
 type SortOption = 'default' | 'protein-desc' | 'calories-asc' | 'fiber-desc' | 'calcium-desc' | 'price-asc';
 type GoalFilter = 'All' | 'High Protein' | 'Muscle Gain' | 'Fat Loss' | 'Senior Friendly';
+type DietFilter = 'All' | 'Vegetarian' | 'Non-Vegetarian' | 'Eggetarian';
 
 const formatValue = (value: any, unit: string = '') => {
   if (value === undefined || value === null || isNaN(Number(value))) return 'N/A';
@@ -48,66 +55,33 @@ const formatValue = (value: any, unit: string = '') => {
   return `${formatted}${unit}`;
 };
 
-const getFallbackImage = (name: string, category: string): string => {
-  const initials = name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() || '')
-    .join('');
-  const shortCat = category.split('&')[0].trim().slice(0, 16);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 240 180">
-    <rect width="240" height="180" rx="14" fill="#1F6F54" fill-opacity="0.1"/>
-    <circle cx="120" cy="74" r="32" fill="#1F6F54" fill-opacity="0.18"/>
-    <text x="120" y="82" text-anchor="middle" fill="#1F6F54" font-family="Inter, sans-serif" font-size="21" font-weight="700">${initials}</text>
-    <text x="120" y="136" text-anchor="middle" fill="#5C5A55" font-family="Inter, sans-serif" font-size="11" font-weight="600">${shortCat}</text>
-  </svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-};
-
-const FoodImage = ({
-  src,
-  alt,
-  category,
-  style,
-}: {
-  src: string;
-  alt: string;
-  category: string;
-  style?: React.CSSProperties;
-}) => {
-  const handleError = (e: React.SyntheticEvent<HTMLImageElement>) => {
-    const imgEl = e.currentTarget;
-    imgEl.onerror = null;
-    imgEl.src = getFallbackImage(alt, category);
-  };
-
-  return (
-    <img
-      src={src || getFallbackImage(alt, category)}
-      alt={alt}
-      loading="lazy"
-      decoding="async"
-      onError={handleError}
-      style={{
-        objectFit: 'contain',
-        ...style,
-      }}
-    />
-  );
-};
-
 const FoodLibrary = () => {
-  const { user, isLoading, integrateFood, logQuickEntry } = useAuth();
+  const {
+    user,
+    isLoading,
+    integrateFood,
+    logQuickEntry,
+    dietTray,
+    savedDiets,
+    addToDietTray,
+    removeFromDietTray,
+    clearDietTray,
+    saveDietTray,
+  } = useAuth();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
+  const [dietFilter, setDietFilter] = useState<DietFilter>('All');
   const [goalFilter, setGoalFilter] = useState<GoalFilter>('All');
   const [highProteinOnly, setHighProteinOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('default');
-  const [page, setPage] = useState(1);
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [showIntegrateModal, setShowIntegrateModal] = useState(false);
+  const [viewDietExpanded, setViewDietExpanded] = useState(false);
+  const [dietSavedConfirm, setDietSavedConfirm] = useState(false);
   const [actionFeedback, setActionFeedback] = useState('');
+  const [isScrolledDown, setIsScrolledDown] = useState(false);
+  const viewDietBarRef = useRef<HTMLElement | null>(null);
   const [inrRate, setInrRate] = useState<InrRateStatus>({
     factor: 1,
     rate: 84.5,
@@ -123,6 +97,19 @@ const FoodLibrary = () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolledDown(window.scrollY > 240);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const inDietNameSet = useMemo(
+    () => new Set(dietTray.map((d) => d.name.toLowerCase())),
+    [dietTray]
+  );
 
   const categories = useMemo(
     () => ['All', ...Array.from(new Set(foodDatabase.map((f) => f.category)))],
@@ -143,6 +130,14 @@ const FoodLibrary = () => {
       if (category !== 'All' && food.category !== category) return false;
       if (highProteinOnly && !food.isHighProtein) return false;
 
+      if (dietFilter === 'Vegetarian') {
+        if (food.dietType !== 'Vegetarian' && food.dietType !== 'Vegan') return false;
+      } else if (dietFilter === 'Non-Vegetarian') {
+        if (food.dietType !== 'Non-Vegetarian') return false;
+      } else if (dietFilter === 'Eggetarian') {
+        if (food.dietType !== 'Eggetarian') return false;
+      }
+
       if (goalFilter === 'High Protein') return food.isHighProtein;
       if (goalFilter === 'Muscle Gain') return food.protein >= 10 || food.calories >= 250;
       if (goalFilter === 'Fat Loss') return food.calories <= 170 && (food.isHighProtein || food.fiber >= 2.5);
@@ -157,19 +152,7 @@ const FoodLibrary = () => {
     if (sortBy === 'calcium-desc') return [...list].sort((a, b) => b.calcium - a.calcium);
     if (sortBy === 'price-asc') return [...list].sort((a, b) => a.priceInrPer100g - b.priceInrPer100g);
     return list;
-  }, [search, category, highProteinOnly, goalFilter, sortBy]);
-
-  // Reset to page 1 when filters/search change
-  useEffect(() => {
-    setPage(1);
-  }, [search, category, highProteinOnly, goalFilter, sortBy]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredFoods.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagedFoods = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredFoods.slice(start, start + PAGE_SIZE);
-  }, [filteredFoods, safePage]);
+  }, [search, category, dietFilter, highProteinOnly, goalFilter, sortBy]);
 
   if (isLoading) return <LoadingScreen />;
   if (!user) return <LoadingScreen />;
@@ -182,15 +165,52 @@ const FoodLibrary = () => {
   const handleIntegrate = (slot: string) => {
     if (!selectedFood) return;
     integrateFood(selectedFood, slot as any);
+    addToDietTray(selectedFood, slot as any);
+    setViewDietExpanded(true);
+    setDietSavedConfirm(false);
     setShowIntegrateModal(false);
     notify(`Added "${selectedFood.name}" to ${slot}`);
   };
 
   const handleQuickAdd = (food: FoodItem, e: React.MouseEvent) => {
     e.stopPropagation();
+    const existing = dietTray.find((d) => d.name.toLowerCase() === food.name.toLowerCase());
+    if (existing) {
+      removeFromDietTray(existing.id);
+      setDietSavedConfirm(false);
+      notify(`Removed "${food.name}" from My Diet`);
+      return;
+    }
     integrateFood(food, 'lunch');
-    notify(`Added "${food.name}" to Diet Plan`);
+    addToDietTray(food, 'lunch');
+    setViewDietExpanded(true);
+    setDietSavedConfirm(false);
+    notify(`Added "${food.name}" to My Diet`);
   };
+
+  const jumpToViewDiet = () => {
+    setViewDietExpanded(true);
+    viewDietBarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const handleSaveDiet = () => {
+    const saved = saveDietTray();
+    if (saved) {
+      setDietSavedConfirm(true);
+      notify(`Saved diet plan (${saved.items.length} items) to your profile & Diet Planner`);
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    if (dietTray.length === 0) return;
+    exportSelectedDietToPDF(user, dietTray);
+    notify('Downloaded selected diet PDF');
+  };
+
+  const trayCalories = Math.round(dietTray.reduce((sum, item) => sum + (item.calories || 0), 0));
+  const trayProtein = Number(dietTray.reduce((sum, item) => sum + (item.protein || 0), 0).toFixed(1));
+  const trayCarbs = Number(dietTray.reduce((sum, item) => sum + (item.carbs || 0), 0).toFixed(1));
+  const trayFats = Number(dietTray.reduce((sum, item) => sum + (item.fats || 0), 0).toFixed(1));
 
   return (
     <div className="app-shell">
@@ -201,10 +221,10 @@ const FoodLibrary = () => {
           style={{
             display: 'flex',
             justifyContent: 'space-between',
-            alignItems: 'flex-start',
+            alignItems: 'center',
             flexWrap: 'wrap',
             gap: '1rem',
-            marginBottom: '1.5rem',
+            marginBottom: '1.35rem',
           }}
         >
           <div>
@@ -218,26 +238,21 @@ const FoodLibrary = () => {
                 marginBottom: '0.35rem',
               }}
             >
-              USDA & IFCT Reference Foods · Prices in INR (₹)
+              NUTRI-MIND AI · Everyday Catalog
             </p>
-            <h1 style={{ fontSize: 'clamp(1.75rem, 2.8vw, 2.5rem)', fontWeight: 700 }}>
+            <h1 style={{ fontSize: 'clamp(1.75rem, 2.8vw, 2.4rem)', fontWeight: 700 }}>
               Food Library
             </h1>
-            <p className="tabular-nums" style={{ color: 'var(--text-muted)', fontSize: '0.94rem', marginTop: '0.2rem' }}>
-              {filteredFoods.length.toLocaleString('en-IN')} matching items (of {foodDatabase.length.toLocaleString('en-IN')} daily foods) · Per 100g / 100ml · Market index:{' '}
-              {inrRate.source === 'live' ? 'Live FX' : inrRate.source === 'cached' ? 'Cached FX' : 'INR Baseline'}
-            </p>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <div
+              className="glass"
               style={{
                 display: 'inline-flex',
                 gap: '0.25rem',
-                background: 'var(--bg-card)',
                 padding: '0.25rem',
                 borderRadius: '999px',
-                border: '1px solid var(--border-subtle)',
               }}
             >
               <button
@@ -271,9 +286,171 @@ const FoodLibrary = () => {
           </div>
         </header>
 
-        {/* Search & Filters */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.9rem' }}>
-          <div style={{ flex: '1 1 250px', position: 'relative' }}>
+        {/* Always-Visible View Diet / My Diet Top Tray */}
+        <section
+          ref={viewDietBarRef}
+          aria-label="View Diet Tray"
+          className="card tabular-nums"
+          style={{
+            padding: '1rem 1.25rem',
+            marginBottom: '1.25rem',
+            borderColor: dietTray.length > 0 ? 'var(--accent-primary)' : 'var(--border-subtle)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.85rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setViewDietExpanded((prev) => !prev)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.45rem 0.95rem',
+                  borderRadius: '999px',
+                  background: 'var(--cta-bg)',
+                  color: 'var(--cta-text)',
+                  fontSize: '0.84rem',
+                  fontWeight: 700,
+                }}
+              >
+                <ClipboardCheck size={15} />
+                View Diet ({dietTray.length})
+                {dietTray.length > 0 && (viewDietExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
+              </button>
+
+              {dietTray.length > 0 ? (
+                <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                  <span>
+                    <strong style={{ color: 'var(--text-main)' }}>{trayCalories}</strong> kcal
+                  </span>
+                  <span>
+                    <strong style={{ color: 'var(--accent-primary)' }}>{trayProtein}g</strong> protein
+                  </span>
+                  <span>{trayCarbs}g carbs</span>
+                  <span>{trayFats}g fats</span>
+                </div>
+              ) : (
+                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                  {savedDiets.length > 0
+                    ? `${savedDiets.length} saved ${savedDiets.length === 1 ? 'diet plan' : 'diet plans'} in your account · Click + Add on any food below.`
+                    : 'Click "+ Add to Diet Plan" on any food below to build, save, and export your diet.'}
+                </span>
+              )}
+            </div>
+
+            {dietTray.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handleSaveDiet}
+                  className="btn-primary"
+                  style={{
+                    padding: '0.48rem 0.95rem',
+                    fontSize: '0.8rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    background: dietSavedConfirm ? 'var(--accent-primary)' : 'var(--cta-bg)',
+                    color: dietSavedConfirm ? '#ffffff' : 'var(--cta-text)',
+                  }}
+                >
+                  <BookmarkCheck size={14} />
+                  {dietSavedConfirm ? 'Diet Saved ✓' : 'Save Diet'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  className="btn-secondary"
+                  style={{
+                    padding: '0.48rem 0.95rem',
+                    fontSize: '0.8rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                  }}
+                >
+                  <Download size={14} /> Download PDF
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearDietTray();
+                    setViewDietExpanded(false);
+                    setDietSavedConfirm(false);
+                  }}
+                  style={{
+                    padding: '0.42rem 0.65rem',
+                    fontSize: '0.78rem',
+                    color: 'var(--text-dim)',
+                  }}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+
+          {viewDietExpanded && dietTray.length > 0 && (
+            <div
+              style={{
+                marginTop: '0.95rem',
+                paddingTop: '0.95rem',
+                borderTop: '1px solid var(--border-subtle)',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                gap: '0.65rem',
+              }}
+            >
+              {dietTray.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.65rem',
+                    padding: '0.65rem 0.8rem',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                      {item.name}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {item.servingSize} · {Math.round(item.calories)} kcal · {item.protein}g P · {item.carbs}g C · {item.fats}g F
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeFromDietTray(item.id)}
+                    aria-label={`Remove ${item.name} from View Diet`}
+                    style={{ color: 'var(--text-dim)', padding: '0.25rem', flexShrink: 0 }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Minimal Search & Filters */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
+          <div style={{ flex: '1 1 260px', position: 'relative' }}>
             <Search
               size={17}
               style={{
@@ -286,14 +463,13 @@ const FoodLibrary = () => {
             />
             <input
               type="text"
-              placeholder="Search 5,900 everyday foods (e.g. Grilled Chicken Breast, Moong Dal, Paneer, Roti)..."
+              placeholder="Search everyday foods (e.g. Paneer Bhurji, Boiled Eggs, Rolled Oats, Moong Dal)..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              className="glass"
               style={{
                 width: '100%',
                 padding: '0.78rem 1rem 0.78rem 2.75rem',
-                background: 'var(--bg-card)',
-                border: '1px solid var(--border-subtle)',
                 borderRadius: 'var(--radius-md)',
                 fontSize: '0.92rem',
                 outline: 'none',
@@ -301,7 +477,7 @@ const FoodLibrary = () => {
             />
           </div>
 
-          <div style={selectBoxStyle}>
+          <div className="glass" style={selectBoxStyle}>
             <Filter size={15} color="var(--text-dim)" />
             <select
               value={category}
@@ -316,7 +492,7 @@ const FoodLibrary = () => {
             </select>
           </div>
 
-          <div style={selectBoxStyle}>
+          <div className="glass" style={selectBoxStyle}>
             <ArrowUpDown size={15} color="var(--text-dim)" />
             <select
               value={sortBy}
@@ -325,17 +501,18 @@ const FoodLibrary = () => {
               style={nativeSelectStyle}
             >
               <option value="default">Sort: Default</option>
-              <option value="protein-desc">Sort by Highest Protein</option>
-              <option value="calories-asc">Sort by Lowest Calories</option>
-              <option value="fiber-desc">Sort by Highest Fiber</option>
-              <option value="calcium-desc">Sort by Highest Calcium</option>
-              <option value="price-asc">Sort by Lowest ₹/100g</option>
+              <option value="protein-desc">Highest Protein</option>
+              <option value="calories-asc">Lowest Calories</option>
+              <option value="fiber-desc">Highest Fiber</option>
+              <option value="calcium-desc">Highest Calcium</option>
+              <option value="price-asc">Lowest ₹/100g</option>
             </select>
           </div>
 
           <button
             type="button"
             onClick={() => setHighProteinOnly((prev) => !prev)}
+            className="glass"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -343,9 +520,8 @@ const FoodLibrary = () => {
               padding: '0 1rem',
               minHeight: '44px',
               borderRadius: 'var(--radius-md)',
-              border: '1px solid',
               borderColor: highProteinOnly ? 'var(--cta-bg)' : 'var(--border-subtle)',
-              background: highProteinOnly ? 'var(--cta-bg)' : 'var(--bg-card)',
+              background: highProteinOnly ? 'var(--cta-bg)' : 'var(--glass-bg)',
               color: highProteinOnly ? 'var(--cta-text)' : 'var(--text-main)',
               fontWeight: 600,
               fontSize: '0.85rem',
@@ -356,24 +532,62 @@ const FoodLibrary = () => {
           </button>
         </div>
 
-        {/* Goal Fit Pills */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.25rem' }}>
+        {/* Diet Type (All / Vegetarian / Non-Vegetarian / Eggetarian) & Goal Filter Pills */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', marginBottom: '1.35rem' }}>
+          <div
+            role="group"
+            aria-label="Dietary Preference Filter"
+            className="glass"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+              padding: '0.24rem',
+              borderRadius: '999px',
+            }}
+          >
+            {(['All', 'Vegetarian', 'Non-Vegetarian', 'Eggetarian'] as DietFilter[]).map((df) => {
+              const active = dietFilter === df;
+              return (
+                <button
+                  key={df}
+                  type="button"
+                  onClick={() => setDietFilter(df)}
+                  style={{
+                    padding: '0.38rem 0.88rem',
+                    borderRadius: '999px',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    background: active ? 'var(--cta-bg)' : 'transparent',
+                    color: active ? 'var(--cta-text)' : 'var(--text-muted)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {df}
+                </button>
+              );
+            })}
+          </div>
+
+          <span style={{ width: '1px', height: '22px', background: 'var(--border-subtle)', margin: '0 0.2rem' }} />
+
           {(['All', 'High Protein', 'Muscle Gain', 'Fat Loss', 'Senior Friendly'] as GoalFilter[]).map((g) => (
             <button
               key={g}
               type="button"
               onClick={() => setGoalFilter(g)}
               style={{
-                padding: '0.4rem 0.9rem',
+                padding: '0.42rem 0.92rem',
                 borderRadius: '999px',
                 fontSize: '0.78rem',
                 fontWeight: 600,
-                background: goalFilter === g ? 'var(--cta-bg)' : 'var(--bg-card)',
+                background: goalFilter === g ? 'var(--cta-bg)' : 'var(--glass-bg)',
                 color: goalFilter === g ? 'var(--cta-text)' : 'var(--text-muted)',
                 border: '1px solid var(--border-subtle)',
+                boxShadow: 'var(--inner-highlight)',
               }}
             >
-              {g}
+              {g === 'All' ? 'All Goals' : g}
             </button>
           ))}
         </div>
@@ -397,82 +611,32 @@ const FoodLibrary = () => {
 
         <div className="food-library-layout">
           <div>
-            {pagedFoods.length === 0 ? (
+            {filteredFoods.length === 0 ? (
               <div className="card" style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                No foods match your current filters.
+                No foods match your search or selected filters.
               </div>
             ) : (
-              <>
-                <div
-                  style={{
-                    display: viewMode === 'grid' ? 'grid' : 'flex',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))',
-                    flexDirection: 'column',
-                    gap: '1rem',
-                  }}
-                >
-                  {pagedFoods.map((food) => (
-                    <FoodCard
-                      key={food.id}
-                      food={food}
-                      inrFactor={inrRate.factor}
-                      isSelected={selectedFood?.id === food.id}
-                      onClick={() => setSelectedFood(food)}
-                      onQuickAdd={(e) => handleQuickAdd(food, e)}
-                      viewMode={viewMode}
-                    />
-                  ))}
-                </div>
-
-                {/* Pagination Bar */}
-                {totalPages > 1 && (
-                  <div
-                    className="card tabular-nums"
-                    style={{
-                      marginTop: '1.35rem',
-                      padding: '0.85rem 1.2rem',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '0.75rem',
-                    }}
-                  >
-                    <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      Page <strong>{safePage}</strong> of <strong>{totalPages}</strong> · Showing{' '}
-                      {((safePage - 1) * PAGE_SIZE + 1).toLocaleString('en-IN')}–
-                      {Math.min(safePage * PAGE_SIZE, filteredFoods.length).toLocaleString('en-IN')} of{' '}
-                      {filteredFoods.length.toLocaleString('en-IN')} items
-                    </span>
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        disabled={safePage <= 1}
-                        onClick={() => {
-                          setPage((p) => Math.max(1, p - 1));
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', opacity: safePage <= 1 ? 0.45 : 1 }}
-                      >
-                        <ChevronLeft size={14} /> Previous
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        disabled={safePage >= totalPages}
-                        onClick={() => {
-                          setPage((p) => Math.min(totalPages, p + 1));
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', opacity: safePage >= totalPages ? 0.45 : 1 }}
-                      >
-                        Next <ChevronRight size={14} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
+              <div
+                style={{
+                  display: viewMode === 'grid' ? 'grid' : 'flex',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))',
+                  flexDirection: 'column',
+                  gap: '1rem',
+                }}
+              >
+                {filteredFoods.map((food) => (
+                  <FoodCard
+                    key={food.id}
+                    food={food}
+                    inrFactor={inrRate.factor}
+                    isSelected={selectedFood?.id === food.id}
+                    inDiet={inDietNameSet.has(food.name.toLowerCase())}
+                    onClick={() => setSelectedFood(food)}
+                    onQuickAdd={(e) => handleQuickAdd(food, e)}
+                    viewMode={viewMode}
+                  />
+                ))}
+              </div>
             )}
           </div>
 
@@ -489,7 +653,7 @@ const FoodLibrary = () => {
                   style={{
                     position: 'sticky',
                     top: '1.5rem',
-                    padding: '1.75rem',
+                    padding: '1.6rem',
                     borderColor: 'var(--border-focus)',
                     boxShadow: 'var(--shadow-md)',
                   }}
@@ -497,23 +661,20 @@ const FoodLibrary = () => {
                   <div
                     style={{
                       width: '100%',
-                      height: '165px',
+                      height: '180px',
                       borderRadius: 'var(--radius-md)',
                       overflow: 'hidden',
                       marginBottom: '1.25rem',
                       position: 'relative',
-                      background: 'var(--bg-surface)',
+                      background: 'var(--bg-surface-elevated)',
                       border: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
                     }}
                   >
-                    <FoodImage
+                    <img
                       src={selectedFood.imageUrl}
                       alt={selectedFood.name}
-                      category={selectedFood.category}
-                      style={{ width: '85%', height: '85%' }}
+                      onError={(e) => handleFoodPhotoError(e, selectedFood.name, selectedFood.category)}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
                     {selectedFood.isHighProtein && (
                       <span
@@ -594,7 +755,7 @@ const FoodLibrary = () => {
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                        <IndianRupee size={13} /> Est. Cost (INR)
+                        <IndianRupee size={13} /> Est. Cost
                       </span>
                       <span style={{ fontWeight: 700, color: 'var(--accent-primary)' }}>
                         {formatInrPer100(selectedFood.priceInrPer100g, inrRate.factor, selectedFood.isLiquid)}
@@ -715,6 +876,77 @@ const FoodLibrary = () => {
         )}
       </AnimatePresence>
 
+      {/* Floating View Diet Status Pill when scrolled */}
+      {isScrolledDown && dietTray.length > 0 && (
+        <div
+          className="glass tabular-nums"
+          style={{
+            position: 'fixed',
+            bottom: '1.25rem',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 85,
+            padding: '0.55rem 0.85rem',
+            borderRadius: '999px',
+            borderColor: 'var(--accent-primary)',
+            boxShadow: 'var(--shadow-lg)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.65rem',
+            flexWrap: 'nowrap',
+            maxWidth: 'calc(100vw - 24px)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={jumpToViewDiet}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.38rem 0.85rem',
+              borderRadius: '999px',
+              background: 'var(--cta-bg)',
+              color: 'var(--cta-text)',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <ClipboardCheck size={14} /> View Diet ({dietTray.length})
+          </button>
+
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+            <strong style={{ color: 'var(--text-main)' }}>{trayCalories}</strong> kcal ·{' '}
+            <strong style={{ color: 'var(--accent-primary)' }}>{trayProtein}g</strong> P
+          </span>
+
+          <button
+            type="button"
+            onClick={handleSaveDiet}
+            className="btn-secondary"
+            style={{
+              padding: '0.35rem 0.72rem',
+              fontSize: '0.75rem',
+              whiteSpace: 'nowrap',
+              background: dietSavedConfirm ? 'var(--accent-primary)' : 'var(--glass-bg)',
+              color: dietSavedConfirm ? '#ffffff' : 'var(--text-main)',
+            }}
+          >
+            {dietSavedConfirm ? 'Saved ✓' : 'Save Diet'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            className="btn-secondary"
+            style={{ padding: '0.35rem 0.72rem', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+          >
+            PDF
+          </button>
+        </div>
+      )}
+
       <style>{`
         .food-library-layout {
           display: grid;
@@ -736,6 +968,7 @@ const FoodCard = ({
   food,
   inrFactor,
   isSelected,
+  inDiet,
   onClick,
   onQuickAdd,
   viewMode,
@@ -743,6 +976,7 @@ const FoodCard = ({
   food: FoodItem;
   inrFactor: number;
   isSelected: boolean;
+  inDiet: boolean;
   onClick: () => void;
   onQuickAdd: (e: React.MouseEvent) => void;
   viewMode: 'grid' | 'list';
@@ -751,9 +985,13 @@ const FoodCard = ({
     onClick={onClick}
     className="card"
     style={{
-      padding: viewMode === 'grid' ? '1.1rem' : '0.85rem 1.2rem',
+      padding: viewMode === 'grid' ? '1.05rem' : '0.85rem 1.2rem',
       cursor: 'pointer',
-      borderColor: isSelected ? 'var(--border-focus)' : 'var(--border-subtle)',
+      borderColor: inDiet
+        ? 'var(--accent-primary)'
+        : isSelected
+        ? 'var(--border-focus)'
+        : 'var(--border-subtle)',
       display: 'flex',
       flexDirection: viewMode === 'grid' ? 'column' : 'row',
       alignItems: viewMode === 'grid' ? 'stretch' : 'center',
@@ -762,24 +1000,23 @@ const FoodCard = ({
   >
     <div
       style={{
-        width: viewMode === 'grid' ? '100%' : '56px',
-        height: viewMode === 'grid' ? '118px' : '56px',
+        width: viewMode === 'grid' ? '100%' : '64px',
+        height: viewMode === 'grid' ? '128px' : '64px',
         borderRadius: 'var(--radius-md)',
         overflow: 'hidden',
         position: 'relative',
         flexShrink: 0,
-        background: 'var(--bg-surface)',
+        background: 'var(--bg-surface-elevated)',
         border: '1px solid var(--border-subtle)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
       }}
     >
-      <FoodImage
+      <img
         src={food.imageUrl}
         alt={food.name}
-        category={food.category}
-        style={{ width: '80%', height: '80%' }}
+        loading="lazy"
+        decoding="async"
+        onError={(e) => handleFoodPhotoError(e, food.name, food.category)}
+        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
       />
       {food.isHighProtein && viewMode === 'grid' && (
         <span
@@ -796,12 +1033,27 @@ const FoodCard = ({
           High Protein
         </span>
       )}
+      {inDiet && viewMode === 'grid' && (
+        <span
+          className="editorial-badge"
+          style={{
+            position: 'absolute',
+            top: '0.45rem',
+            right: '0.45rem',
+            background: 'var(--cta-bg)',
+            color: 'var(--cta-text)',
+            fontSize: '0.62rem',
+          }}
+        >
+          <Check size={10} /> In My Diet
+        </span>
+      )}
     </div>
 
     <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
         <span style={{ fontSize: '0.66rem', color: 'var(--accent-primary)', fontWeight: 700, textTransform: 'uppercase' }}>
-          {food.category}
+          {food.category} · {food.dietType}
         </span>
         <span className="tabular-nums" style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-main)' }}>
           {formatInrPer100(food.priceInrPer100g, inrFactor, food.isLiquid)}
@@ -827,6 +1079,14 @@ const FoodCard = ({
             style={{ background: 'var(--bg-tint)', color: 'var(--accent-primary)', fontSize: '0.62rem' }}
           >
             High Protein
+          </span>
+        )}
+        {inDiet && viewMode === 'list' && (
+          <span
+            className="editorial-badge"
+            style={{ background: 'var(--cta-bg)', color: 'var(--cta-text)', fontSize: '0.62rem' }}
+          >
+            <Check size={10} /> In My Diet
           </span>
         )}
       </div>
@@ -860,9 +1120,20 @@ const FoodCard = ({
         alignItems: 'center',
         justifyContent: 'center',
         gap: '0.3rem',
+        background: inDiet ? 'var(--accent-primary)' : 'var(--glass-bg)',
+        color: inDiet ? '#ffffff' : 'var(--text-main)',
+        borderColor: inDiet ? 'var(--accent-primary)' : 'var(--border-subtle)',
       }}
     >
-      <Plus size={13} /> Add to Diet Plan
+      {inDiet ? (
+        <>
+          <Check size={13} /> In My Diet · Remove
+        </>
+      ) : (
+        <>
+          <Plus size={13} /> Add to Diet Plan
+        </>
+      )}
     </button>
   </div>
 );
@@ -909,10 +1180,8 @@ const selectBoxStyle: React.CSSProperties = {
   display: 'flex',
   gap: '0.5rem',
   alignItems: 'center',
-  background: 'var(--bg-card)',
   padding: '0 0.85rem',
   borderRadius: 'var(--radius-md)',
-  border: '1px solid var(--border-subtle)',
   minHeight: '44px',
 };
 

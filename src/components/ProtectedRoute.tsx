@@ -2,7 +2,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { motion } from 'framer-motion';
-import { Activity } from 'lucide-react';
+import { NutriLogo } from './NutriLogo';
 
 export const LoadingScreen = () => (
   <div
@@ -18,24 +18,25 @@ export const LoadingScreen = () => (
       gap: '1.25rem',
     }}
   >
-    <motion.div
-      animate={{ scale: [1, 1.08, 1], opacity: [0.65, 1, 0.65] }}
-      transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-      style={{
-        padding: '1.1rem',
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-lg)',
-        color: 'var(--accent-primary)',
-        boxShadow: 'var(--shadow-md)',
-      }}
-    >
-      <Activity size={34} strokeWidth={2.5} />
-    </motion.div>
-    <div style={{ textAlign: 'center' }}>
-      <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-        Nutri Mind AI
-      </h2>
+      <motion.div
+        animate={{ scale: [1, 1.08, 1], opacity: [0.65, 1, 0.65] }}
+        transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+      >
+        <NutriLogo size={42} withFrame />
+      </motion.div>
+      <div style={{ textAlign: 'center' }}>
+        <h2
+          dir="ltr"
+          style={{
+            fontSize: '1.2rem',
+            fontWeight: 700,
+            marginBottom: '0.25rem',
+            direction: 'ltr',
+            unicodeBidi: 'isolate',
+          }}
+        >
+          NUTRI-MIND AI
+        </h2>
       <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem' }}>
         Loading your nutrition workspace...
       </p>
@@ -56,7 +57,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    const returnTo = encodeURIComponent(`${location.pathname}${location.search}`);
+    return <Navigate to={`/login?returnTo=${returnTo}`} state={{ from: location }} replace />;
   }
 
   return <>{children}</>;

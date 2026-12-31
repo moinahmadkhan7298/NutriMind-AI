@@ -1,7 +1,95 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { DietPlan } from './dietGenerator';
-import { UserProfile } from '../hooks/useAuth';
+import { DietTrayItem, UserProfile } from '../hooks/useAuth';
+
+export const exportSelectedDietToPDF = (user: UserProfile | null, items: DietTrayItem[]) => {
+  const doc = new jsPDF() as any;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const dateStr = new Date().toLocaleDateString();
+
+  // Warm editorial cream header band
+  doc.setFillColor(244, 241, 234);
+  doc.rect(0, 0, pageWidth, 42, 'F');
+  doc.setDrawColor(220, 214, 200);
+  doc.line(0, 42, pageWidth, 42);
+
+  doc.setTextColor(20, 20, 19);
+  doc.setFontSize(20);
+  doc.setFont('helvetica', 'bold');
+  doc.text('NUTRI-MIND AI — Selected Diet Plan', 15, 21);
+
+  doc.setFontSize(9.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(92, 90, 85);
+  const memberName = user ? `${user.firstName} ${user.lastName}`.trim() || user.email : 'Member';
+  doc.text(`Prepared for: ${memberName}  ·  Goal: ${user?.goal || 'Personalized Nutrition'}`, 15, 31);
+  doc.text(`Date: ${dateStr}`, pageWidth - 15, 31, { align: 'right' });
+
+  const totalCal = Math.round(items.reduce((s, x) => s + (x.calories || 0), 0));
+  const totalPro = Number(items.reduce((s, x) => s + (x.protein || 0), 0).toFixed(1));
+  const totalCarbs = Number(items.reduce((s, x) => s + (x.carbs || 0), 0).toFixed(1));
+  const totalFats = Number(items.reduce((s, x) => s + (x.fats || 0), 0).toFixed(1));
+
+  // Summary strip
+  doc.setFillColor(250, 248, 244);
+  doc.roundedRect(15, 50, pageWidth - 30, 20, 3, 3, 'FD');
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(20, 20, 19);
+  doc.text(`Total Items: ${items.length}`, 22, 62);
+  doc.text(`Energy: ${totalCal} kcal`, 68, 62);
+  doc.setTextColor(31, 111, 84);
+  doc.text(`Protein: ${totalPro}g`, 115, 62);
+  doc.setTextColor(92, 90, 85);
+  doc.text(`Carbs: ${totalCarbs}g · Fats: ${totalFats}g`, pageWidth - 22, 62, { align: 'right' });
+
+  const rows = items.map((item, idx) => [
+    String(idx + 1),
+    item.name,
+    item.slot ? item.slot.toUpperCase() : 'MEAL',
+    item.servingSize || '100g',
+    `${Math.round(item.calories || 0)} kcal`,
+    `${Number(item.protein || 0).toFixed(1)}g`,
+    `${Number(item.carbs || 0).toFixed(1)}g`,
+    `${Number(item.fats || 0).toFixed(1)}g`,
+  ]);
+
+  autoTable(doc, {
+    startY: 78,
+    head: [['#', 'Food Item', 'Slot', 'Serving', 'Calories', 'Protein', 'Carbs', 'Fats']],
+    body: rows,
+    theme: 'grid',
+    styles: {
+      fontSize: 9,
+      textColor: [20, 20, 19],
+      lineColor: [226, 221, 210],
+      fillColor: [255, 255, 255],
+    },
+    headStyles: {
+      fillColor: [20, 20, 19],
+      textColor: [244, 241, 234],
+      fontStyle: 'bold',
+    },
+    alternateRowStyles: {
+      fillColor: [250, 248, 244],
+    },
+    margin: { left: 15, right: 15 },
+  });
+
+  const pages = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i);
+    doc.setFontSize(8);
+    doc.setTextColor(134, 130, 122);
+    doc.text(`NUTRI-MIND AI · Selected Diet Summary · Page ${i} of ${pages}`, pageWidth / 2, pageHeight - 10, {
+      align: 'center',
+    });
+  }
+
+  doc.save(`NUTRI-MIND-AI-Diet-${Date.now()}.pdf`);
+};
 
 export const exportPlanToPDF = (user: UserProfile, plan: DietPlan, aiInsight?: string) => {
   const doc = new jsPDF() as any;
@@ -24,7 +112,7 @@ export const exportPlanToPDF = (user: UserProfile, plan: DietPlan, aiInsight?: s
   doc.setTextColor(59, 130, 246); // var(--accent-primary)
   doc.setFontSize(22);
   doc.setFont('helvetica', 'bold');
-  doc.text('Nutri Mind Diet Report', 15, 20);
+  doc.text('NUTRI-MIND AI Diet Report', 15, 20);
   
   doc.setTextColor(150, 150, 150);
   doc.setFontSize(9);
@@ -261,9 +349,9 @@ export const exportPlanToPDF = (user: UserProfile, plan: DietPlan, aiInsight?: s
     doc.setFontSize(8);
     doc.setTextColor(80, 80, 80);
     doc.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
-    doc.text('NUTRI MIND AI - FOR CLINICAL ARCHITECTURE PURPOSES ONLY', 15, pageHeight - 10);
+    doc.text('NUTRI-MIND AI - FOR CLINICAL ARCHITECTURE PURPOSES ONLY', 15, pageHeight - 10);
   }
 
-  doc.save(`NutriMind-Report-${plan.goal.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}.pdf`);
+  doc.save(`NUTRI-MIND-AI-Report-${plan.goal.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}.pdf`);
 };
 

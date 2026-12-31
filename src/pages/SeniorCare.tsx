@@ -176,12 +176,12 @@ const SeniorCare: React.FC = () => {
                 gap: '0.4rem',
               }}
             >
-              <HeartHandshake size={15} /> Older Adults 60+ Care
+              <HeartHandshake size={15} /> NUTRI-MIND AI · Older Adults 60+ Care
             </p>
             <h1 style={{ fontSize: 'clamp(1.75rem, 2.8vw, 2.5rem)', fontWeight: 700 }}>
               Senior Nutrition
             </h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.96rem', maxWidth: '640px', marginTop: '0.2rem' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.96rem', marginTop: '0.2rem' }}>
               Easy-to-chew, nutrient-dense meal planning with balanced per-meal protein, bone support, and hydration guidance.
             </p>
           </div>
@@ -499,8 +499,8 @@ const SeniorCare: React.FC = () => {
       <style>{`
         .senior-layout {
           display: grid;
-          grid-template-columns: 1.45fr 1fr;
-          gap: 1.5rem;
+          grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr);
+          gap: 1.75rem;
           align-items: start;
         }
         @media (max-width: 1020px) {

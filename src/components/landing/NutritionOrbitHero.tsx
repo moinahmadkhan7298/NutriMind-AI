@@ -1,30 +1,48 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Activity,
   ArrowLeft,
   ArrowRight,
   Bookmark,
   Check,
   Plus,
-  RefreshCw,
   Sparkles,
   X,
 } from 'lucide-react';
-import {
-  LANDING_CATEGORIES,
-  LandingCardCategory,
-  NUTRITION_CARDS,
-  NutritionEditorialCard,
-} from '../../data/nutritionCards';
+import { foodDatabase, FoodItem } from '../../data/food-database';
 import { useAuth } from '../../hooks/useAuth';
+import { useLanguage } from '../../hooks/useLanguage';
 import { ThemeToggle } from '../ThemeToggle';
+import { AuthModal } from '../AuthModal';
+import { NutriLogo } from '../NutriLogo';
+import { LanguageSelector } from '../LanguageSelector';
+import { AnimatedText } from '@/components/ui/animated-text';
+import { handleFoodPhotoError } from '../../utils/foodPhotos';
+import { formatInrPer100 } from '../../utils/inrPricing';
 import '../../styles/nutritionHero.css';
 
 type LayoutMode = 'orbit' | 'grid';
 
-const ORBIT_BATCH_SIZE = 10;
-const AUTO_ROTATE_MS = 8500;
+export type LandingCategory =
+  | 'All'
+  | 'High Protein'
+  | 'Muscle Gain'
+  | 'Fat Loss'
+  | 'Senior Care'
+  | 'Risk Insights';
+
+const LANDING_CATEGORIES: LandingCategory[] = [
+  'All',
+  'High Protein',
+  'Muscle Gain',
+  'Fat Loss',
+  'Senior Care',
+  'Risk Insights',
+];
+
+const ORBIT_SLOT_COUNT = 15;
+const AUTO_ROTATE_MS = 7000;
+const BASE_TILTS = [-14, 11, -7, 13, -11, 8, -15, 10, -6, 14, -9, 12, -13, 7, -8];
 
 interface SpringVec {
   x: number;
@@ -41,6 +59,7 @@ interface CardSimState {
   p: SpringVec;
   v: SpringVec;
   tilt: number;
+  seed: number;
 }
 
 interface RingPoint {
@@ -49,6 +68,22 @@ interface RingPoint {
   s: number;
 }
 
+const CATEGORY_ACCENTS: Record<string, string> = {
+  'Eggs & Poultry': '#C9523B',
+  'Fish & Seafood': '#3B5B78',
+  'Meat & Lean Cuts': '#C9523B',
+  'Dairy & Paneer': '#1F6F54',
+  'Dals & Legumes': '#B8731E',
+  'Plant Proteins': '#1F6F54',
+  'Indian Staples & Grains': '#B8731E',
+  Vegetables: '#1F6F54',
+  Fruits: '#C9523B',
+  'Nuts & Seeds': '#B8731E',
+  'Fats & Oils': '#B8731E',
+  Beverages: '#3B5B78',
+  'Snacks & Meals': '#3B5B78',
+};
+
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
@@ -56,8 +91,8 @@ function clamp(val: number, min: number, max: number): number {
 function getCardDims(w: number) {
   const isMobile = w < 760;
   const cw = isMobile
-    ? Math.min(w * 0.31, 134)
-    : Math.min(226, Math.max(148, w * 0.136));
+    ? Math.min(w * 0.29, 126)
+    : Math.min(198, Math.max(134, w * 0.118));
   const ch = cw * 1.24;
   return { cw, ch, isMobile };
 }
@@ -66,8 +101,8 @@ function buildRingLUT(w: number, h: number): RingPoint[] {
   const isMobile = w < 760;
   const cx = w * 0.5;
   const cy = h * 0.53;
-  const rx = isMobile ? w * 0.48 : w * 0.41;
-  const ry = isMobile ? h * 0.41 : h * 0.42;
+  const rx = isMobile ? w * 0.48 : w * 0.42;
+  const ry = isMobile ? h * 0.42 : h * 0.43;
 
   const samples = 720;
   const pts: { x: number; y: number; dist: number }[] = [];
@@ -112,17 +147,12 @@ function sampleRing(lut: RingPoint[], uRaw: number): { x: number; y: number } {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }
 
-function getFallbackThumb(title: string, color: string): string {
-  const initials = title
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() || '')
-    .join('');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120">
-    <rect width="160" height="120" rx="12" fill="${color}" fill-opacity="0.14"/>
-    <text x="80" y="68" text-anchor="middle" fill="${color}" font-family="Inter, sans-serif" font-size="26" font-weight="700">${initials}</text>
-  </svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+function getGoalFitLabel(food: FoodItem): string {
+  if (food.isHighProtein && food.calories <= 170) return 'High Protein · Fat Loss';
+  if (food.isHighProtein) return 'High Protein · Muscle Gain';
+  if (food.isSeniorFriendly && food.calcium >= 100) return 'Senior Care · Bone Support';
+  if (food.fiber >= 5) return 'High Fiber · Glycemic Balance';
+  return food.isSeniorFriendly ? 'Senior Friendly · Everyday Fuel' : 'Balanced Energy';
 }
 
 export const NutritionOrbitHero: React.FC = () => {
@@ -133,8 +163,8 @@ export const NutritionOrbitHero: React.FC = () => {
     toggleSavedCard,
     integrateFood,
     logQuickEntry,
-    loginDemo,
   } = useAuth();
+  const { dir, t } = useLanguage();
 
   const rootRef = useRef<HTMLDivElement>(null);
   const shelfWrapRef = useRef<HTMLDivElement>(null);
@@ -143,12 +173,14 @@ export const NutritionOrbitHero: React.FC = () => {
   const shadowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const [layout, setLayout] = useState<LayoutMode>('orbit');
-  const [activeCategory, setActiveCategory] = useState<LandingCardCategory>('All');
+  const [activeCategory, setActiveCategory] = useState<LandingCategory>('All');
   const [batchIndex, setBatchIndex] = useState(0);
   const [isHoveringCard, setIsHoveringCard] = useState(false);
-  const [focusedIdx, setFocusedIdx] = useState<number | null>(null);
-  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [focusedSlot, setFocusedSlot] = useState<number | null>(null);
+  const [draggingSlot, setDraggingSlot] = useState<number | null>(null);
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authRedirectTarget, setAuthRedirectTarget] = useState('/dashboard');
   const [addedToPlanIds, setAddedToPlanIds] = useState<string[]>([]);
 
   const [toastMsg, setToastMsg] = useState('');
@@ -183,63 +215,81 @@ export const NutritionOrbitHero: React.FC = () => {
     };
   }, []);
 
-  // All card indices matching the active category filter
-  const matchingIndices = useMemo(() => {
-    if (activeCategory === 'All') return NUTRITION_CARDS.map((_, i) => i);
-    return NUTRITION_CARDS.reduce<number[]>((acc, card, idx) => {
-      if (card.categories.includes(activeCategory)) acc.push(idx);
-      return acc;
-    }, []);
+  // Filter directly from the main Food Library dataset
+  const matchingFoods = useMemo(() => {
+    if (activeCategory === 'All') {
+      // Interleave categories evenly so every 15-item batch has rich variety
+      const byCat = new Map<string, FoodItem[]>();
+      foodDatabase.forEach((f) => {
+        const list = byCat.get(f.category) || [];
+        list.push(f);
+        byCat.set(f.category, list);
+      });
+      const mixed: FoodItem[] = [];
+      const queues = Array.from(byCat.values());
+      let added = true;
+      let round = 0;
+      while (added) {
+        added = false;
+        for (const q of queues) {
+          if (round < q.length) {
+            mixed.push(q[round]);
+            added = true;
+          }
+        }
+        round++;
+      }
+      return mixed;
+    }
+
+    return foodDatabase.filter((food) => {
+      if (activeCategory === 'High Protein') return food.isHighProtein;
+      if (activeCategory === 'Muscle Gain') return food.protein >= 12 || food.calories >= 240;
+      if (activeCategory === 'Fat Loss') return food.calories <= 170 && (food.isHighProtein || food.fiber >= 2.2);
+      if (activeCategory === 'Senior Care') return food.isSeniorFriendly;
+      if (activeCategory === 'Risk Insights') {
+        return food.sodium <= 100 && (food.fiber >= 3 || food.calcium >= 100 || food.iron >= 2);
+      }
+      return true;
+    });
   }, [activeCategory]);
 
-  // Reset batch when category changes
   useEffect(() => {
     setBatchIndex(0);
+    setFocusedSlot(null);
   }, [activeCategory]);
 
-  const totalBatches = Math.max(1, Math.ceil(matchingIndices.length / ORBIT_BATCH_SIZE));
+  const totalBatches = Math.max(1, Math.ceil(matchingFoods.length / ORBIT_SLOT_COUNT));
 
-  // Visible ~10 orbit slots for the current rotating batch (or wrapped slice)
-  const activeIndices = useMemo(() => {
-    if (matchingIndices.length <= ORBIT_BATCH_SIZE) return matchingIndices;
-    const start = (batchIndex * ORBIT_BATCH_SIZE) % matchingIndices.length;
-    const slice: number[] = [];
-    for (let k = 0; k < ORBIT_BATCH_SIZE; k++) {
-      slice.push(matchingIndices[(start + k) % matchingIndices.length]);
+  // 15 distinct active items per rotation cycle (zero duplicates in same set)
+  const visibleFoods = useMemo(() => {
+    if (matchingFoods.length === 0) return [];
+    const count = Math.min(ORBIT_SLOT_COUNT, matchingFoods.length);
+    const start = (batchIndex * ORBIT_SLOT_COUNT) % matchingFoods.length;
+    const batch: FoodItem[] = [];
+    const seenIds = new Set<string>();
+    const seenPhotos = new Set<string>();
+    for (let offset = 0; offset < matchingFoods.length && batch.length < count; offset++) {
+      const candidate = matchingFoods[(start + offset) % matchingFoods.length];
+      if (!seenIds.has(candidate.id) && !seenPhotos.has(candidate.imageUrl)) {
+        seenIds.add(candidate.id);
+        seenPhotos.add(candidate.imageUrl);
+        batch.push(candidate);
+      }
     }
-    return slice;
-  }, [matchingIndices, batchIndex]);
+    return batch;
+  }, [matchingFoods, batchIndex]);
 
-  // Automatic rotation across batches (pauses on hover, drag, or focus view)
+  // Smooth automatic background rotation every 7 seconds (pauses on hover, drag, or focus)
   useEffect(() => {
-    if (totalBatches <= 1 || isHoveringCard || draggingIdx !== null || focusedIdx !== null) {
+    if (totalBatches <= 1 || isHoveringCard || draggingSlot !== null || focusedSlot !== null) {
       return;
     }
     const timer = window.setInterval(() => {
       setBatchIndex((prev) => (prev + 1) % totalBatches);
     }, AUTO_ROTATE_MS);
     return () => window.clearInterval(timer);
-  }, [totalBatches, isHoveringCard, draggingIdx, focusedIdx]);
-
-  const handleRefreshSet = useCallback(() => {
-    if (totalBatches <= 1) {
-      // Even within a single category < 10 cards, kick spring physics for a fresh shuffle
-      if (simRef.current) {
-        simRef.current.phaseV += 0.07;
-        simRef.current.cards.forEach((c) => {
-          c.v.rz += (Math.random() - 0.5) * 180;
-          c.v.z += 220;
-        });
-      }
-      showToast('Refreshed cards');
-      return;
-    }
-    setBatchIndex((prev) => {
-      const next = (prev + 1) % totalBatches;
-      showToast(`Showing set ${next + 1} of ${totalBatches}`);
-      return next;
-    });
-  }, [totalBatches, showToast]);
+  }, [totalBatches, isHoveringCard, draggingSlot, focusedSlot]);
 
   const simRef = useRef<{
     w: number;
@@ -255,8 +305,8 @@ export const NutritionOrbitHero: React.FC = () => {
     ptrX: number;
     ptrY: number;
     ptrActive: boolean;
-    hoveredIdx: number | null;
-    dragIdx: number | null;
+    hoveredSlot: number | null;
+    dragSlot: number | null;
     dragOffsetX: number;
     dragOffsetY: number;
     dragLastX: number;
@@ -268,9 +318,8 @@ export const NutritionOrbitHero: React.FC = () => {
     stageLastX: number;
     startTime: number;
     layout: LayoutMode;
-    focusedIdx: number | null;
-    activeSet: Set<number>;
-    activeOrder: number[];
+    focusedSlot: number | null;
+    activeCount: number;
     cards: CardSimState[];
   } | null>(null);
 
@@ -278,7 +327,6 @@ export const NutritionOrbitHero: React.FC = () => {
     const w = typeof window !== 'undefined' ? window.innerWidth : 1440;
     const h = typeof window !== 'undefined' ? window.innerHeight : 900;
     const { cw, ch, isMobile } = getCardDims(w);
-    const initialActive = NUTRITION_CARDS.slice(0, ORBIT_BATCH_SIZE).map((_, i) => i);
     simRef.current = {
       w,
       h,
@@ -293,8 +341,8 @@ export const NutritionOrbitHero: React.FC = () => {
       ptrX: w * 0.5,
       ptrY: h * 0.5,
       ptrActive: false,
-      hoveredIdx: null,
-      dragIdx: null,
+      hoveredSlot: null,
+      dragSlot: null,
       dragOffsetX: 0,
       dragOffsetY: 0,
       dragLastX: 0,
@@ -306,22 +354,22 @@ export const NutritionOrbitHero: React.FC = () => {
       stageLastX: 0,
       startTime: performance.now(),
       layout: 'orbit',
-      focusedIdx: null,
-      activeSet: new Set(initialActive),
-      activeOrder: initialActive,
-      cards: NUTRITION_CARDS.map((card) => ({
+      focusedSlot: null,
+      activeCount: ORBIT_SLOT_COUNT,
+      cards: Array.from({ length: ORBIT_SLOT_COUNT }, (_, i) => ({
         p: {
           x: w * 0.5,
           y: h * 0.5,
           z: -100,
           rx: 0,
           ry: 0,
-          rz: card.baseTilt * 0.4,
+          rz: BASE_TILTS[i % BASE_TILTS.length] * 0.4,
           s: 0.2,
           o: 0,
         },
         v: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 0, o: 0 },
-        tilt: card.baseTilt,
+        tilt: BASE_TILTS[i % BASE_TILTS.length],
+        seed: Math.sin(i * 91.7) * 0.5 + 0.5,
       })),
     };
   }
@@ -330,63 +378,61 @@ export const NutritionOrbitHero: React.FC = () => {
     if (!simRef.current) return;
     simRef.current.layout = layout;
     simRef.current.cards.forEach((c, i) => {
-      c.v.rz += (i % 2 === 0 ? 1 : -1) * 110;
-      c.v.z += 220;
+      c.v.rz += (i % 2 === 0 ? 1 : -1) * 100;
+      c.v.z += 200;
     });
   }, [layout]);
 
+  // Subtle staggered crossfade & spring impulse on automatic batch rotation
+  const isFirstBatchRender = useRef(true);
   useEffect(() => {
     if (!simRef.current) return;
-    const prevSet = simRef.current.activeSet;
-    const nextSet = new Set(activeIndices);
-    // Give newly entering cards a gentle outward pop from center/above so batch swaps feel fluid
-    activeIndices.forEach((idx, slotIdx) => {
-      if (!prevSet.has(idx) && simRef.current) {
-        const st = simRef.current.cards[idx];
-        st.p.s = 0.65;
-        st.v.z += 160;
-        st.v.rz += (slotIdx % 2 === 0 ? 1 : -1) * 45;
-      }
+    simRef.current.activeCount = visibleFoods.length;
+    if (isFirstBatchRender.current) {
+      isFirstBatchRender.current = false;
+      return;
+    }
+    simRef.current.cards.forEach((st, i) => {
+      st.p.o = 0.08;
+      st.p.s = 0.78;
+      st.v.z += 110 + (i % 3) * 25;
+      st.v.rz += (i % 2 === 0 ? 1 : -1) * 32;
     });
-    simRef.current.activeOrder = activeIndices;
-    simRef.current.activeSet = nextSet;
-  }, [activeIndices]);
+  }, [batchIndex, visibleFoods.length]);
 
-  const openFocus = useCallback((idx: number) => {
-    setFocusedIdx(idx);
+  const openFocus = useCallback((slotIdx: number) => {
+    setFocusedSlot(slotIdx);
     setShelfOpen(false);
     if (simRef.current) {
-      simRef.current.focusedIdx = idx;
-      simRef.current.hoveredIdx = null;
+      simRef.current.focusedSlot = slotIdx;
+      simRef.current.hoveredSlot = null;
     }
     if (tooltipRef.current) tooltipRef.current.style.opacity = '0';
   }, []);
 
   const closeFocus = useCallback(() => {
-    setFocusedIdx(null);
-    if (simRef.current) simRef.current.focusedIdx = null;
+    setFocusedSlot(null);
+    if (simRef.current) simRef.current.focusedSlot = null;
   }, []);
 
   const stepFocus = useCallback(
     (dir: -1 | 1) => {
-      if (focusedIdx === null) return;
-      const list = activeIndices.length > 0 ? activeIndices : NUTRITION_CARDS.map((_, i) => i);
-      const pos = list.indexOf(focusedIdx);
-      const next = pos === -1 ? 0 : (pos + dir + list.length) % list.length;
-      openFocus(list[next]);
+      if (focusedSlot === null || visibleFoods.length === 0) return;
+      const next = (focusedSlot + dir + visibleFoods.length) % visibleFoods.length;
+      openFocus(next);
     },
-    [focusedIdx, activeIndices, openFocus]
+    [focusedSlot, visibleFoods.length, openFocus]
   );
 
   const handleCardPointerDown = useCallback(
-    (idx: number, e: React.PointerEvent<HTMLDivElement>) => {
+    (slotIdx: number, e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       e.stopPropagation();
       const sim = simRef.current;
-      if (!sim || sim.focusedIdx !== null) return;
+      if (!sim || sim.focusedSlot !== null) return;
 
-      const st = sim.cards[idx];
-      sim.dragIdx = idx;
+      const st = sim.cards[slotIdx];
+      sim.dragSlot = slotIdx;
       sim.dragOffsetX = e.clientX - st.p.x;
       sim.dragOffsetY = e.clientY - st.p.y;
       sim.dragLastX = e.clientX;
@@ -394,7 +440,7 @@ export const NutritionOrbitHero: React.FC = () => {
       sim.dragVx = 0;
       sim.dragVy = 0;
       sim.dragMoved = 0;
-      setDraggingIdx(idx);
+      setDraggingSlot(slotIdx);
 
       if (tooltipRef.current) tooltipRef.current.style.opacity = '0';
       try {
@@ -406,22 +452,25 @@ export const NutritionOrbitHero: React.FC = () => {
     []
   );
 
-  const handleCardPointerEnter = useCallback((idx: number) => {
+  const visibleFoodsRef = useRef<FoodItem[]>(visibleFoods);
+  visibleFoodsRef.current = visibleFoods;
+
+  const handleCardPointerEnter = useCallback((slotIdx: number) => {
     setIsHoveringCard(true);
     const sim = simRef.current;
-    if (!sim || sim.dragIdx !== null || sim.focusedIdx !== null) return;
-    sim.hoveredIdx = idx;
+    if (!sim || sim.dragSlot !== null || sim.focusedSlot !== null) return;
+    sim.hoveredSlot = slotIdx;
     const tip = tooltipRef.current;
-    if (tip) {
-      const c = NUTRITION_CARDS[idx];
-      tip.textContent = `${c.title} · ${c.calories} kcal · ${c.protein}g protein`;
+    const food = visibleFoodsRef.current[slotIdx];
+    if (tip && food) {
+      tip.textContent = `${food.name} · ${food.calories} kcal · ${food.protein}g protein`;
       tip.style.opacity = '1';
     }
   }, []);
 
   const handleCardPointerLeave = useCallback(() => {
     setIsHoveringCard(false);
-    if (simRef.current) simRef.current.hoveredIdx = null;
+    if (simRef.current) simRef.current.hoveredSlot = null;
     if (tooltipRef.current) tooltipRef.current.style.opacity = '0';
   }, []);
 
@@ -456,7 +505,7 @@ export const NutritionOrbitHero: React.FC = () => {
       sim.mx = clamp(e.clientX / Math.max(1, sim.w), 0, 1);
       sim.my = clamp(e.clientY / Math.max(1, sim.h), 0, 1);
 
-      if (sim.dragIdx !== null) {
+      if (sim.dragSlot !== null) {
         const dx = e.clientX - sim.dragLastX;
         const dy = e.clientY - sim.dragLastY;
         sim.dragMoved += Math.hypot(dx, dy);
@@ -464,7 +513,7 @@ export const NutritionOrbitHero: React.FC = () => {
         sim.dragVy = dy;
         sim.dragLastX = e.clientX;
         sim.dragLastY = e.clientY;
-        const st = sim.cards[sim.dragIdx];
+        const st = sim.cards[sim.dragSlot];
         st.p.x = e.clientX - sim.dragOffsetX;
         st.p.y = e.clientY - sim.dragOffsetY;
       } else if (sim.stageDrag) {
@@ -473,23 +522,23 @@ export const NutritionOrbitHero: React.FC = () => {
         sim.phaseV += dx * 0.0005;
       }
 
-      if (tooltipRef.current && sim.hoveredIdx !== null && sim.dragIdx === null && sim.focusedIdx === null) {
+      if (tooltipRef.current && sim.hoveredSlot !== null && sim.dragSlot === null && sim.focusedSlot === null) {
         tooltipRef.current.style.transform = `translate3d(${e.clientX + 16}px, ${e.clientY - 12}px, 0)`;
       }
     };
 
     const onPointerUp = () => {
-      if (sim.dragIdx !== null) {
-        const idx = sim.dragIdx;
-        const st = sim.cards[idx];
+      if (sim.dragSlot !== null) {
+        const slot = sim.dragSlot;
+        const st = sim.cards[slot];
         const moved = sim.dragMoved;
         const vx = sim.dragVx;
         const vy = sim.dragVy;
-        sim.dragIdx = null;
-        setDraggingIdx(null);
+        sim.dragSlot = null;
+        setDraggingSlot(null);
 
         if (moved < 6) {
-          openFocus(idx);
+          openFocus(slot);
         } else {
           st.v.x = clamp(vx * 55, -2200, 2200);
           st.v.y = clamp(vy * 55, -2200, 2200);
@@ -499,7 +548,7 @@ export const NutritionOrbitHero: React.FC = () => {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (sim.focusedIdx !== null || sim.layout !== 'orbit') return;
+      if (sim.focusedSlot !== null || sim.layout !== 'orbit') return;
       if (shelfWrapRef.current?.contains(e.target as Node)) return;
       const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       sim.phaseV += delta * 0.00009;
@@ -533,34 +582,30 @@ export const NutritionOrbitHero: React.FC = () => {
       const dt = Math.min(0.033, Math.max(0.001, rawDt));
       const elapsed = (now - sim.startTime) / 1000;
 
-      // Pause orbit drift when hovered so inspection feels effortless
-      if (sim.focusedIdx === null && sim.layout === 'orbit') {
-        const drift = sim.hoveredIdx === null ? 0.04 * dt : 0;
+      if (sim.focusedSlot === null && sim.layout === 'orbit') {
+        const drift = sim.hoveredSlot === null ? 0.035 * dt : 0;
         sim.phase += sim.phaseV + drift;
         sim.phaseV *= Math.pow(0.93, dt * 60);
       } else {
         sim.phaseV *= Math.pow(0.85, dt * 60);
       }
 
-      const activeList = sim.activeOrder;
-      const activeCount = Math.max(1, activeList.length);
+      const activeCount = Math.max(1, sim.activeCount);
       const { w, h, cw, ch, isMobile } = sim;
 
       const cols = isMobile ? 3 : 5;
       const rows = Math.ceil(activeCount / cols);
-      const gridScale = Math.min(0.85, (0.25 * h) / Math.max(1, ch));
-      const cellW = cw * gridScale + (isMobile ? 14 : 28);
-      const cellH = ch * gridScale + (isMobile ? 14 : 24);
+      const gridScale = Math.min(0.76, (0.205 * h) / Math.max(1, ch));
+      const cellW = cw * gridScale + (isMobile ? 12 : 24);
+      const cellH = ch * gridScale + (isMobile ? 12 : 18);
 
       const subDt = dt / 4;
       const depthOrder: { i: number; z: number }[] = [];
 
-      for (let i = 0; i < NUTRITION_CARDS.length; i++) {
-        const card = NUTRITION_CARDS[i];
+      for (let i = 0; i < ORBIT_SLOT_COUNT; i++) {
         const st = sim.cards[i];
-        const isInBatch = sim.activeSet.has(i);
-        const slotIdx = isInBatch ? activeList.indexOf(i) : -1;
-        const released = elapsed >= 0.1 + Math.max(0, slotIdx) * 0.045;
+        const isActiveSlot = i < sim.activeCount;
+        const released = elapsed >= 0.08 + i * 0.035;
 
         let tx = w * 0.5;
         let ty = h * 0.5;
@@ -571,20 +616,20 @@ export const NutritionOrbitHero: React.FC = () => {
         let ts = 1;
         let to = 1;
 
-        if (!released && isInBatch) {
+        if (!isActiveSlot || !released) {
           tx = w * 0.5;
           ty = h * 0.5;
           tz = -100;
           ts = 0.2;
           to = 0;
-        } else if (sim.focusedIdx !== null) {
-          if (sim.focusedIdx === i) {
+        } else if (sim.focusedSlot !== null) {
+          if (sim.focusedSlot === i) {
             if (isMobile) {
-              ts = Math.min(1.25, (0.32 * h) / Math.max(1, ch));
+              ts = Math.min(1.25, (0.3 * h) / Math.max(1, ch));
               tx = 0.5 * w;
-              ty = 0.27 * h;
+              ty = 0.26 * h;
             } else {
-              ts = Math.min(1.55, (0.5 * h) / Math.max(1, ch));
+              ts = Math.min(1.6, (0.5 * h) / Math.max(1, ch));
               tx = Math.max(cw * ts * 0.65 + 28, 0.44 * w - (cw * ts) / 2);
               ty = 0.5 * h;
             }
@@ -596,14 +641,14 @@ export const NutritionOrbitHero: React.FC = () => {
           } else {
             const dx = st.p.x - w * 0.5;
             const dy = st.p.y - h * 0.5;
-            const angle = Math.atan2(dy || (i - 5.5), dx || 1);
+            const angle = Math.atan2(dy || (i - 7), dx || 1);
             tx = w * 0.5 + Math.cos(angle) * (w * 0.65 + cw);
             ty = h * 0.5 + Math.sin(angle) * (h * 0.65 + ch);
             tz = -120;
-            ts = 0.72;
+            ts = 0.7;
             to = 0;
           }
-        } else if (sim.dragIdx === i) {
+        } else if (sim.dragSlot === i) {
           tx = st.p.x;
           ty = st.p.y;
           tz = 110;
@@ -612,34 +657,26 @@ export const NutritionOrbitHero: React.FC = () => {
           try_ = clamp(sim.dragVx * 2.5, -32, 32);
           trx = clamp(-sim.dragVy * 2.5, -32, 32);
           to = 1;
-        } else if (!isInBatch) {
-          // Smoothly retire off-batch cards downward & fade out
-          tx = st.p.x;
-          ty = h + 0.9 * ch;
-          tz = -110;
-          trz = st.tilt + 18;
-          ts = 0.68;
-          to = 0;
         } else {
-          const isHovered = sim.hoveredIdx === i;
+          const isHovered = sim.hoveredSlot === i;
 
           if (sim.layout === 'grid') {
-            const col = slotIdx % cols;
-            const row = Math.floor(slotIdx / cols);
+            const col = i % cols;
+            const row = Math.floor(i / cols);
             const itemsInRow = row === rows - 1 ? activeCount - row * cols : cols;
             const startX = 0.5 * w - ((itemsInRow - 1) * cellW) / 2;
-            const startY = 0.67 * h - ((rows - 1) * cellH) / 2;
+            const startY = 0.68 * h - ((rows - 1) * cellH) / 2;
 
             tx = startX + col * cellW + (sim.mx - 0.5) * -14;
             ty = startY + row * cellH + (sim.my - 0.5) * -10;
             trx = (sim.my - 0.5) * -10;
             try_ = (sim.mx - 0.5) * 14;
             trz = isHovered ? 0 : st.tilt * 0.25;
-            ts = isHovered ? gridScale * 1.1 : gridScale;
+            ts = isHovered ? gridScale * 1.12 : gridScale;
             tz = isHovered ? 70 : 0;
             to = 1;
           } else {
-            const u = sim.phase / (Math.PI * 2) + slotIdx / activeCount;
+            const u = sim.phase / (Math.PI * 2) + i / activeCount;
             const ringPos = sampleRing(sim.lut, u);
             let bx = ringPos.x;
             let by = ringPos.y;
@@ -654,17 +691,17 @@ export const NutritionOrbitHero: React.FC = () => {
               topScale = 1 - 0.22 * factor;
             }
 
-            const depth = 0.6 + card.seed * 0.8;
-            tx = bx + (sim.mx - 0.5) * -32 * depth;
-            ty = by + (sim.my - 0.5) * -22 * depth + Math.sin(elapsed * 0.75 + i * 1.6) * 4.5;
+            const depth = 0.6 + st.seed * 0.8;
+            tx = bx + (sim.mx - 0.5) * -30 * depth;
+            ty = by + (sim.my - 0.5) * -20 * depth + Math.sin(elapsed * 0.75 + i * 1.6) * 4.5;
 
             if (sim.ptrActive && !isHovered) {
               const rdx = tx - sim.ptrX;
               const rdy = ty - sim.ptrY;
               const dist = Math.hypot(rdx, rdy);
-              const repelR = 1.2 * cw;
+              const repelR = 1.15 * cw;
               if (dist < repelR && dist > 0.001) {
-                const push = (1 - dist / repelR) * 0.32 * cw;
+                const push = (1 - dist / repelR) * 0.3 * cw;
                 tx += (rdx / dist) * push;
                 ty += (rdy / dist) * push;
               }
@@ -686,7 +723,7 @@ export const NutritionOrbitHero: React.FC = () => {
           }
         }
 
-        if (sim.dragIdx === i) {
+        if (sim.dragSlot === i) {
           for (let sub = 0; sub < 4; sub++) {
             [st.p.z, st.v.z] = stepSpring(st.p.z, st.v.z, tz, 150, 20, subDt);
             [st.p.rx, st.v.rx] = stepSpring(st.p.rx, st.v.rx, trx, 160, 18, subDt);
@@ -710,7 +747,7 @@ export const NutritionOrbitHero: React.FC = () => {
 
         const clampedOpacity = clamp(st.p.o, 0, 1);
         if (clampedOpacity > 0.01) {
-          depthOrder.push({ i, z: st.p.z + (sim.focusedIdx === i ? 500 : 0) });
+          depthOrder.push({ i, z: st.p.z + (sim.focusedSlot === i ? 500 : 0) });
         }
 
         const el = cardRefs.current[i];
@@ -761,15 +798,15 @@ export const NutritionOrbitHero: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (shelfOpen) setShelfOpen(false);
-        else if (focusedIdx !== null) closeFocus();
-      } else if (focusedIdx !== null) {
+        else if (focusedSlot !== null) closeFocus();
+      } else if (focusedSlot !== null) {
         if (e.key === 'ArrowLeft') stepFocus(-1);
         if (e.key === 'ArrowRight') stepFocus(1);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focusedIdx, shelfOpen, closeFocus, stepFocus]);
+  }, [focusedSlot, shelfOpen, closeFocus, stepFocus]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -792,7 +829,7 @@ export const NutritionOrbitHero: React.FC = () => {
     ) {
       return;
     }
-    if (sim.focusedIdx !== null) {
+    if (sim.focusedSlot !== null) {
       closeFocus();
       return;
     }
@@ -802,50 +839,55 @@ export const NutritionOrbitHero: React.FC = () => {
     }
   };
 
-  const handleOpenApp = (targetPath: string) => {
-    if (!user) {
-      loginDemo();
+  const handleOpenAuth = (targetPath: string = '/dashboard') => {
+    if (user) {
+      navigate(targetPath);
+      return;
     }
-    navigate(targetPath);
+    setAuthRedirectTarget(targetPath);
+    setAuthModalOpen(true);
   };
 
-  const handleAddCardToPlan = (card: NutritionEditorialCard) => {
+  const handleAddFoodToPlan = (food: FoodItem) => {
+    if (!user) {
+      setAuthRedirectTarget('/dashboard');
+      setAuthModalOpen(true);
+      showToast('Sign in to add foods to your daily plan');
+      return;
+    }
     integrateFood(
       {
-        name: card.title,
-        calories: card.calories,
-        protein: card.protein,
-        carbs: card.carbs,
-        fats: card.fats,
-        fiber: card.fiber,
-        servingSize: card.servingSize,
-        tags: ['high-protein'],
+        name: food.name,
+        calories: food.calories,
+        protein: food.protein,
+        carbs: food.carbs,
+        fats: food.fats,
+        fiber: food.fiber,
+        servingSize: food.servingSize,
+        tags: food.tags,
       },
-      card.recommendedSlot
+      'lunch'
     );
     logQuickEntry({
-      label: card.title,
-      calories: card.calories,
-      protein: card.protein,
-      carbs: card.carbs,
-      fats: card.fats,
+      label: food.name,
+      calories: food.calories,
+      protein: food.protein,
+      carbs: food.carbs,
+      fats: food.fats,
     });
-    setAddedToPlanIds((prev) => (prev.includes(card.id) ? prev : [...prev, card.id]));
-    if (!savedCardIds.includes(card.id)) {
-      toggleSavedCard(card.id);
+    setAddedToPlanIds((prev) => (prev.includes(food.id) ? prev : [...prev, food.id]));
+    if (!savedCardIds.includes(food.id)) {
+      toggleSavedCard(food.id);
     }
-    showToast(`Added "${card.title}" to today's plan`);
+    showToast(`Added "${food.name}" to today's plan`);
   };
 
-  const focusedCard = focusedIdx !== null ? NUTRITION_CARDS[focusedIdx] : null;
-  const savedCards = useMemo(
+  const focusedFood = focusedSlot !== null ? visibleFoods[focusedSlot] || null : null;
+  const savedFoods = useMemo(
     () =>
       savedCardIds
-        .map((id) => {
-          const index = NUTRITION_CARDS.findIndex((c) => c.id === id);
-          return index >= 0 ? { card: NUTRITION_CARDS[index], index } : null;
-        })
-        .filter((x): x is { card: NutritionEditorialCard; index: number } => x !== null),
+        .map((id) => foodDatabase.find((f) => f.id === id))
+        .filter((x): x is FoodItem => Boolean(x)),
     [savedCardIds]
   );
 
@@ -854,7 +896,7 @@ export const NutritionOrbitHero: React.FC = () => {
       ref={rootRef}
       onPointerDown={handleRootPointerDown}
       className={`nutri-hero-root${layout === 'grid' ? ' is-grid' : ''}${
-        focusedIdx !== null ? ' is-focus' : ''
+        focusedSlot !== null ? ' is-focus' : ''
       }`}
     >
       {/* Top Navigation */}
@@ -870,24 +912,27 @@ export const NutritionOrbitHero: React.FC = () => {
               closeFocus();
             }}
           >
-            <span className="nutri-brand-mark">
-              <Activity size={17} />
+            <NutriLogo size={28} withFrame />
+            <span dir="ltr" style={{ direction: 'ltr', unicodeBidi: 'isolate' }}>
+              NUTRI-MIND AI
             </span>
-            <span>Nutri Mind AI</span>
           </button>
 
           <nav className="nutri-top-links" aria-label="Primary sections">
-            <button type="button" onClick={() => handleOpenApp('/food-library')}>
-              Food Library
+            <button type="button" onClick={() => handleOpenAuth('/dashboard')}>
+              {t('navDashboard')}
             </button>
-            <button type="button" onClick={() => handleOpenApp('/diet-planner')}>
-              Diet Planner
+            <button type="button" onClick={() => handleOpenAuth('/food-library')}>
+              {t('navFoodLibrary')}
             </button>
-            <button type="button" onClick={() => handleOpenApp('/senior-nutrition')}>
-              Senior Care
+            <button type="button" onClick={() => handleOpenAuth('/diet-planner')}>
+              {t('navDietPlanner')}
             </button>
-            <button type="button" onClick={() => handleOpenApp('/risk-analysis')}>
-              Risk Analysis
+            <button type="button" onClick={() => handleOpenAuth('/senior-nutrition')}>
+              {t('navSeniorCare')}
+            </button>
+            <button type="button" onClick={() => handleOpenAuth('/risk-analysis')}>
+              {t('navRiskAnalysis')}
             </button>
           </nav>
         </div>
@@ -896,25 +941,47 @@ export const NutritionOrbitHero: React.FC = () => {
           <button
             type="button"
             className="nutri-nav-pill"
-            onClick={() => handleOpenApp('/dashboard')}
+            onClick={() => setShelfOpen((prev) => !prev)}
           >
-            Dashboard <ArrowRight size={14} />
+            <Bookmark size={14} />
+            <span>{t('navDailyShelf')}</span>
+            <span className="nutri-shelf-count tabular-nums">{savedFoods.length}</span>
           </button>
+
+          <LanguageSelector variant="pill" />
+
+          <ThemeToggle />
 
           <button
             type="button"
             className="nutri-nav-pill"
-            onClick={() => setShelfOpen((prev) => !prev)}
+            onClick={() => handleOpenAuth('/dashboard')}
           >
-            <Bookmark size={14} />
-            <span>Daily Shelf</span>
-            <span className="nutri-shelf-count tabular-nums">{savedCards.length}</span>
+            {user ? user.firstName || 'Account' : t('navSignIn')}
           </button>
 
-          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => handleOpenAuth('/dashboard')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              height: '38px',
+              padding: '0 16px',
+              borderRadius: '999px',
+              background: 'var(--cta-bg)',
+              color: 'var(--cta-text)',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            {user ? t('navOpenDashboard') : t('navGetStarted')} <ArrowRight size={14} />
+          </button>
 
           {shelfOpen && (
-            <div className="nutri-shelf-drawer">
+            <div className="nutri-shelf-drawer glass">
               <div
                 style={{
                   display: 'flex',
@@ -930,21 +997,19 @@ export const NutritionOrbitHero: React.FC = () => {
                   color: 'var(--text-muted)',
                 }}
               >
-                <span>Saved Nutrition Cards</span>
-                <span className="tabular-nums">{savedCards.length}</span>
+                <span>Saved Foods</span>
+                <span className="tabular-nums">{savedFoods.length}</span>
               </div>
 
-              {savedCards.length === 0 ? (
+              {savedFoods.length === 0 ? (
                 <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', padding: '12px 4px' }}>
-                  Click any food or plan card to inspect macros and save it to your daily shelf.
+                  Click any food card to inspect macros and save it to your daily shelf.
                 </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '260px', overflowY: 'auto' }}>
-                  {savedCards.map(({ card, index }) => (
-                    <button
-                      key={card.id}
-                      type="button"
-                      onClick={() => openFocus(index)}
+                  {savedFoods.map((food) => (
+                    <div
+                      key={food.id}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -952,27 +1017,23 @@ export const NutritionOrbitHero: React.FC = () => {
                         padding: '8px',
                         borderRadius: '12px',
                         background: 'var(--bg-tint)',
-                        textAlign: 'left',
                       }}
                     >
                       <img
-                        src={card.imageUrl}
-                        alt=""
-                        onError={(e) => {
-                          e.currentTarget.onerror = null;
-                          e.currentTarget.src = getFallbackThumb(card.title, card.accentColor);
-                        }}
-                        style={{ width: '38px', height: '38px', objectFit: 'contain', borderRadius: '8px' }}
+                        src={food.imageUrl}
+                        alt={food.name}
+                        onError={(e) => handleFoodPhotoError(e, food.name, food.category)}
+                        style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '8px' }}
                       />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                          {card.title}
+                          {food.name}
                         </div>
                         <div className="tabular-nums" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                          {card.calories} kcal · {card.protein}g protein
+                          {food.calories} kcal · {food.protein}g protein
                         </div>
                       </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -980,7 +1041,7 @@ export const NutritionOrbitHero: React.FC = () => {
               <button
                 type="button"
                 className="btn-primary"
-                onClick={() => handleOpenApp('/diet-planner')}
+                onClick={() => handleOpenAuth('/diet-planner')}
                 style={{ width: '100%', marginTop: '12px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}
               >
                 Open Diet Planner <ArrowRight size={14} />
@@ -991,135 +1052,134 @@ export const NutritionOrbitHero: React.FC = () => {
       </header>
 
       {/* Center Editorial Hero */}
-      <section className="nutri-hero-center" aria-label="Nutri Mind AI Hero">
-        <div className="nutri-eyebrow">
-          <Sparkles size={13} /> Personalized Nutrition Intelligence
+      <section className="nutri-hero-center" dir="ltr" aria-label="NUTRI-MIND AI Hero">
+        <div className="nutri-eyebrow" dir={dir} style={{ unicodeBidi: 'plaintext' }}>
+          <Sparkles size={13} /> {t('heroEyebrow')}
         </div>
 
-        <h1 className="nutri-headline">Precision Nutrition for Every Goal.</h1>
+        <AnimatedText
+          text="NUTRI-MIND AI"
+          as="h1"
+          fontSize="clamp(2.4rem, 5.8vw, 5.4rem)"
+          className="mb-3"
+        />
 
-        <p className="nutri-subline">
-          Protein-first food planning, tailored calorie surplus or fat-loss deficits, and dedicated nutrition support for older adults.
+        <p className="nutri-subline" dir={dir} style={{ unicodeBidi: 'plaintext' }}>
+          {t('heroSubline')}
         </p>
 
         <div className="nutri-hero-actions">
           <button
             type="button"
             className="nutri-cta-primary"
-            onClick={() => handleOpenApp('/diet-planner')}
+            onClick={() => handleOpenAuth('/dashboard')}
           >
-            Build My Diet Plan <ArrowRight size={16} />
-          </button>
-          <button
-            type="button"
-            className="nutri-cta-secondary"
-            onClick={() => handleOpenApp('/dashboard')}
-          >
-            Open Dashboard
+            {user ? t('navOpenDashboard') : t('heroSignInCta')} <ArrowRight size={16} />
           </button>
         </div>
 
-        <div className="nutri-filter-pills" role="group" aria-label="Filter nutrition cards">
-          {LANDING_CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`nutri-pill${activeCategory === cat ? ' is-active' : ''}`}
-              onClick={() => setActiveCategory(cat)}
-            >
-              {cat}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="nutri-pill"
-            onClick={handleRefreshSet}
-            title="Rotate to next card batch"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-          >
-            <RefreshCw size={12} /> Refresh Set
-            {totalBatches > 1 && (
-              <span className="tabular-nums" style={{ opacity: 0.7 }}>
-                {batchIndex + 1}/{totalBatches}
-              </span>
-            )}
-          </button>
+        <div className="nutri-filter-pills" role="group" aria-label="Filter food orbit">
+          {LANDING_CATEGORIES.map((cat) => {
+            const label =
+              cat === 'All'
+                ? t('filterAll')
+                : cat === 'High Protein'
+                ? t('filterHighProtein')
+                : cat === 'Muscle Gain'
+                ? t('filterMuscleGain')
+                : cat === 'Fat Loss'
+                ? t('filterFatLoss')
+                : cat === 'Senior Care'
+                ? t('filterSeniorCare')
+                : t('filterRiskInsights');
+            return (
+              <button
+                key={cat}
+                type="button"
+                className={`nutri-pill${activeCategory === cat ? ' is-active' : ''}`}
+                onClick={() => setActiveCategory(cat)}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       </section>
 
-      {/* Orbit / Grid Stage */}
+      {/* 15-Item Orbit / Grid Stage */}
       <div className="nutri-stage">
-        {NUTRITION_CARDS.map((card, idx) => (
-          <React.Fragment key={card.id}>
-            <div
-              ref={(el) => {
-                shadowRefs.current[idx] = el;
-              }}
-              className="nutri-card-shadow"
-              aria-hidden="true"
-            />
-            <div
-              ref={(el) => {
-                cardRefs.current[idx] = el;
-              }}
-              className={`nutri-orbit-card${focusedIdx === idx ? ' is-focused' : ''}${
-                draggingIdx === idx ? ' is-dragging' : ''
-              }`}
-              onPointerDown={(e) => handleCardPointerDown(idx, e)}
-              onPointerEnter={() => handleCardPointerEnter(idx)}
-              onPointerLeave={handleCardPointerLeave}
-              role="button"
-              tabIndex={0}
-              aria-label={`${card.title} — ${card.calories} kcal, ${card.protein}g protein`}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  openFocus(idx);
-                }
-              }}
-            >
+        {Array.from({ length: ORBIT_SLOT_COUNT }, (_, slotIdx) => {
+          const food = visibleFoods[slotIdx];
+          const accent = food ? CATEGORY_ACCENTS[food.category] || '#1F6F54' : '#1F6F54';
+
+          return (
+            <React.Fragment key={slotIdx}>
               <div
-                className="nutri-orbit-thumb"
-                style={{
-                  background: `color-mix(in srgb, ${card.accentColor} 13%, var(--bg-surface-elevated))`,
+                ref={(el) => {
+                  shadowRefs.current[slotIdx] = el;
+                }}
+                className="nutri-card-shadow"
+                aria-hidden="true"
+              />
+              <div
+                ref={(el) => {
+                  cardRefs.current[slotIdx] = el;
+                }}
+                className={`nutri-orbit-card${focusedSlot === slotIdx ? ' is-focused' : ''}${
+                  draggingSlot === slotIdx ? ' is-dragging' : ''
+                }`}
+                onPointerDown={(e) => handleCardPointerDown(slotIdx, e)}
+                onPointerEnter={() => handleCardPointerEnter(slotIdx)}
+                onPointerLeave={handleCardPointerLeave}
+                role="button"
+                tabIndex={food ? 0 : -1}
+                aria-label={food ? `${food.name} — ${food.calories} kcal, ${food.protein}g protein` : undefined}
+                onKeyDown={(e) => {
+                  if (food && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    openFocus(slotIdx);
+                  }
                 }}
               >
-                <img
-                  src={card.imageUrl}
-                  alt={card.title}
-                  loading="eager"
-                  draggable={false}
-                  onError={(e) => {
-                    e.currentTarget.onerror = null;
-                    e.currentTarget.src = getFallbackThumb(card.title, card.accentColor);
-                  }}
-                />
-              </div>
+                {food && (
+                  <>
+                    <div
+                      className="nutri-orbit-thumb"
+                      style={{ background: 'var(--bg-surface-elevated)' }}
+                    >
+                      <img
+                        src={food.imageUrl}
+                        alt={food.name}
+                        loading="eager"
+                        draggable={false}
+                        onError={(e) => handleFoodPhotoError(e, food.name, food.category)}
+                      />
+                    </div>
 
-              <div className="nutri-orbit-body">
-                <div>
-                  <div
-                    className="nutri-orbit-eyebrow"
-                    style={{ color: card.accentColor }}
-                  >
-                    {card.eyebrow}
-                  </div>
-                  <div className="nutri-orbit-title">{card.title}</div>
-                  <div className="nutri-orbit-serving">{card.servingSize}</div>
-                </div>
+                    <div className="nutri-orbit-body">
+                      <div>
+                        <div className="nutri-orbit-eyebrow" style={{ color: accent }}>
+                          {food.category}
+                        </div>
+                        <div className="nutri-orbit-title">{food.name}</div>
+                        <div className="nutri-orbit-serving">{food.servingSize}</div>
+                      </div>
 
-                <div className="nutri-orbit-macros">
-                  <span style={{ color: 'var(--text-main)' }}>{card.calories} kcal</span>
-                  <span style={{ color: card.accentColor }}>{card.protein}g pro</span>
-                </div>
+                      <div className="nutri-orbit-macros">
+                        <span style={{ color: 'var(--text-main)' }}>{food.calories} kcal</span>
+                        <span style={{ color: accent }}>{food.protein}g pro</span>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
-            </div>
-          </React.Fragment>
-        ))}
+            </React.Fragment>
+          );
+        })}
       </div>
 
       {/* Focus Inspector */}
-      {focusedCard && (
+      {focusedFood && (
         <>
           <button
             type="button"
@@ -1137,11 +1197,11 @@ export const NutritionOrbitHero: React.FC = () => {
                 fontWeight: 700,
                 textTransform: 'uppercase',
                 letterSpacing: '0.08em',
-                color: focusedCard.accentColor,
+                color: CATEGORY_ACCENTS[focusedFood.category] || 'var(--accent-primary)',
                 marginBottom: '6px',
               }}
             >
-              {focusedCard.eyebrow} · {focusedCard.goalFit}
+              {focusedFood.category} · {getGoalFitLabel(focusedFood)}
             </div>
 
             <h2
@@ -1152,11 +1212,11 @@ export const NutritionOrbitHero: React.FC = () => {
                 marginBottom: '6px',
               }}
             >
-              {focusedCard.title}
+              {focusedFood.name}
             </h2>
 
-            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
-              Serving: {focusedCard.servingSize}
+            <p className="tabular-nums" style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
+              {focusedFood.servingSize} · Est. {formatInrPer100(focusedFood.priceInrPer100g, 1, focusedFood.isLiquid)}
             </p>
 
             <div
@@ -1173,50 +1233,50 @@ export const NutritionOrbitHero: React.FC = () => {
             >
               <div>
                 <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>Calories</div>
-                <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{focusedCard.calories}</div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{focusedFood.calories}</div>
               </div>
               <div>
                 <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>Protein</div>
-                <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--accent-primary)' }}>{focusedCard.protein}g</div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--accent-primary)' }}>{focusedFood.protein}g</div>
               </div>
               <div>
                 <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>Carbs</div>
-                <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{focusedCard.carbs}g</div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{focusedFood.carbs}g</div>
               </div>
               <div>
                 <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>Fats</div>
-                <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{focusedCard.fats}g</div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{focusedFood.fats}g</div>
               </div>
             </div>
 
-            <p style={{ fontSize: '0.92rem', lineHeight: 1.55, color: 'var(--text-muted)', marginBottom: '20px' }}>
-              {focusedCard.note}
+            <p className="tabular-nums" style={{ fontSize: '0.9rem', lineHeight: 1.55, color: 'var(--text-muted)', marginBottom: '20px' }}>
+              Fiber: <strong>{focusedFood.fiber}g</strong> · Calcium: <strong>{focusedFood.calcium}mg</strong> · Iron: <strong>{focusedFood.iron}mg</strong> · Sodium: <strong>{focusedFood.sodium}mg</strong>
             </p>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
               <button
                 type="button"
                 className="btn-primary"
-                onClick={() => handleAddCardToPlan(focusedCard)}
+                onClick={() => handleAddFoodToPlan(focusedFood)}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
-                  background: addedToPlanIds.includes(focusedCard.id)
+                  background: addedToPlanIds.includes(focusedFood.id)
                     ? 'var(--accent-primary)'
                     : 'var(--cta-bg)',
-                  color: addedToPlanIds.includes(focusedCard.id)
+                  color: addedToPlanIds.includes(focusedFood.id)
                     ? '#ffffff'
                     : 'var(--cta-text)',
                 }}
               >
-                {addedToPlanIds.includes(focusedCard.id) ? (
+                {addedToPlanIds.includes(focusedFood.id) ? (
                   <>
-                    <Check size={15} /> Added to Today&apos;s Plan
+                    <Check size={15} /> {t('addedToPlan')}
                   </>
                 ) : (
                   <>
-                    <Plus size={15} /> Add to Today&apos;s Plan
+                    <Plus size={15} /> {t('addToPlan')}
                   </>
                 )}
               </button>
@@ -1225,13 +1285,13 @@ export const NutritionOrbitHero: React.FC = () => {
                 type="button"
                 className="btn-secondary"
                 onClick={() => {
-                  const saved = toggleSavedCard(focusedCard.id);
+                  const saved = toggleSavedCard(focusedFood.id);
                   showToast(saved ? 'Saved to Daily Shelf' : 'Removed from Daily Shelf');
                 }}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
               >
                 <Bookmark size={14} />
-                {savedCardIds.includes(focusedCard.id) ? 'Saved ✓' : 'Save Card'}
+                {savedCardIds.includes(focusedFood.id) ? t('savedCard') : t('saveCard')}
               </button>
             </div>
           </aside>
@@ -1249,7 +1309,7 @@ export const NutritionOrbitHero: React.FC = () => {
 
       {/* Footer Hints & Layout Toggle */}
       <div className="nutri-hints">
-        Drag to move · Scroll to orbit · Auto-rotates sets · Click any card
+        {t('heroHints')}
       </div>
 
       <div className="nutri-layout-switch" role="group" aria-label="Layout switch">
@@ -1258,14 +1318,14 @@ export const NutritionOrbitHero: React.FC = () => {
           className={layout === 'orbit' ? 'is-active' : ''}
           onClick={() => setLayout('orbit')}
         >
-          Orbit
+          {t('layoutOrbit')}
         </button>
         <button
           type="button"
           className={layout === 'grid' ? 'is-active' : ''}
           onClick={() => setLayout('grid')}
         >
-          Grid
+          {t('layoutGrid')}
         </button>
       </div>
 
@@ -1273,6 +1333,12 @@ export const NutritionOrbitHero: React.FC = () => {
       <div className={`nutri-toast${toastVisible ? ' is-visible' : ''}`} role="status">
         {toastMsg}
       </div>
+
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={() => navigate(authRedirectTarget)}
+      />
     </div>
   );
 };

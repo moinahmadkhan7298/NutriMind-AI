@@ -14,20 +14,23 @@ import {
 import Sidebar from '../components/Sidebar';
 import ImageUpload from '../components/ImageUpload';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { LanguageSelector } from '../components/LanguageSelector';
 import { useAuth, UserProfile } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
+import { useLanguage } from '../hooks/useLanguage';
 import { calculateTargets } from '../utils/calculations';
 import { LoadingScreen } from '../components/ProtectedRoute';
 
 interface ProfileProps {
-  initialTab?: 'profile' | 'settings';
+  initialTab?: 'profile' | 'settings' | 'language';
 }
 
 const Profile: React.FC<ProfileProps> = ({ initialTab = 'profile' }) => {
   const { user, isLoading, updateProfile, generatePlan, resetDailyLog } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { t } = useLanguage();
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'settings'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'language'>(initialTab);
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<Partial<UserProfile>>(user || {});
   const [showSuccess, setShowSuccess] = useState(false);
@@ -122,10 +125,14 @@ const Profile: React.FC<ProfileProps> = ({ initialTab = 'profile' }) => {
                 marginBottom: '0.35rem',
               }}
             >
-              Account & Preferences
+              NUTRI-MIND AI · Account & Preferences
             </p>
             <h1 style={{ fontSize: 'clamp(1.75rem, 2.8vw, 2.5rem)', fontWeight: 700 }}>
-              {activeTab === 'settings' ? 'Settings & Appearance' : 'Profile & Biometrics'}
+              {activeTab === 'language'
+                ? t('langTitle')
+                : activeTab === 'settings'
+                ? 'Settings & Appearance'
+                : 'Profile & Biometrics'}
             </h1>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.96rem', marginTop: '0.2rem' }}>
               Changes to your body metrics, dietary restrictions, and goal targets update calculations immediately.
@@ -179,6 +186,20 @@ const Profile: React.FC<ProfileProps> = ({ initialTab = 'profile' }) => {
               >
                 Settings
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('language')}
+                style={{
+                  padding: '0.42rem 0.9rem',
+                  borderRadius: '999px',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  background: activeTab === 'language' ? 'var(--cta-bg)' : 'transparent',
+                  color: activeTab === 'language' ? 'var(--cta-text)' : 'var(--text-muted)',
+                }}
+              >
+                {t('navLanguage')}
+              </button>
             </div>
 
             <ThemeToggle />
@@ -222,6 +243,10 @@ const Profile: React.FC<ProfileProps> = ({ initialTab = 'profile' }) => {
 
           {/* Right Form / Settings */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            {(activeTab === 'language' || activeTab === 'settings') && (
+              <LanguageSelector variant="panel" />
+            )}
+
             {activeTab === 'settings' && (
               <div className="card" style={{ padding: '1.75rem' }}>
                 <h3 style={{ fontSize: '1.15rem', marginBottom: '0.35rem' }}>Theme & Appearance</h3>
@@ -395,7 +420,7 @@ const Profile: React.FC<ProfileProps> = ({ initialTab = 'profile' }) => {
       <style>{`
         .profile-layout {
           display: grid;
-          grid-template-columns: 300px 1fr;
+          grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
           gap: 1.75rem;
           align-items: start;
         }
